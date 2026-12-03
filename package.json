@@ -1,0 +1,10 @@
+{
+  "name": "macro-art-poser",
+  "version": "1.0.0",
+  "description": "Browser-based 3D figure posing studio with flexible open-license rigging, custom pose library builder, AI photo/art pose analysis, and multi-pass artist/ControlNet exports.",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.mjs",
+    "start": "node server.mjs"
+  }
+}

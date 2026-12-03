@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>MacroArtPoser — 3D Figure Posing Studio for Artists</title>
+  <meta name="description" content="Free browser-based 3D figure posing studio with IK/FK controls, flexible open-license model rigging, custom pose library builder, AI photo-to-pose analysis, and ControlNet/OBJ exports." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app" class="studio-root">
+    <!-- Full-Bleed 3D WebGL Viewport -->
+    <main id="viewport-container" class="viewport-container" aria-label="3D Posing Viewport">
+      <canvas id="webgl-canvas"></canvas>
+
+      <!-- Composition Guides Overlay (Rule of Thirds / Golden Ratio / Center) -->
+      <svg id="composition-overlay" class="composition-overlay hidden" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <line x1="33.33" y1="0" x2="33.33" y2="100" />
+        <line x1="66.66" y1="0" x2="66.66" y2="100" />
+        <line x1="0" y1="33.33" x2="100" y2="33.33" />
+        <line x1="0" y1="66.66" x2="100" y2="66.66" />
+        <circle cx="50" cy="50" r="0.6" />
+      </svg>
+
+      <!-- Interactive Export Crop Frame Overlay -->
+      <div id="export-crop-overlay" class="export-crop-overlay hidden">
+        <div id="export-crop-box" class="export-crop-box">
+          <span class="crop-badge" id="crop-dimensions-badge">1024 × 1024 px</span>
+          <div class="crop-handle crop-handle-n" data-handle="n"></div>
+          <div class="crop-handle crop-handle-s" data-handle="s"></div>
+          <div class="crop-handle crop-handle-e" data-handle="e"></div>
+          <div class="crop-handle crop-handle-w" data-handle="w"></div>
+        </div>
+      </div>
+
+      <!-- Attach-to-Joint Mode Banner -->
+      <div id="attach-mode-banner" class="mode-banner hidden" role="status">
+        <span class="mode-banner-dot"></span>
+        <span id="attach-mode-text">Select a glowing cyan model, then click a pink joint to attach the prop</span>
+        <button id="btn-cancel-attach" class="btn-chip-ghost" type="button">Cancel (Esc)</button>
+      </div>
+
+      <!-- Timed Gesture Practice HUD -->
+      <div id="practice-hud" class="practice-hud hidden">
+        <div class="practice-timer-readout" id="practice-timer">01:00</div>
+        <div class="practice-pose-name" id="practice-pose-label">Gesture Study</div>
+        <div class="practice-controls">
+          <button id="btn-practice-pause" class="btn-icon-sm" type="button" title="Pause/Resume"></button>
+          <button id="btn-practice-next" class="btn-icon-sm" type="button" title="Next Random Pose"></button>
+          <button id="btn-practice-stop" class="btn-icon-sm danger" type="button" title="End Practice"></button>
+        </div>
+      </div>
+
+      <!-- Selected Joint Floating Inspector Pill -->
+      <div id="joint-inspector-pill" class="joint-pill hidden">
+        <span class="joint-pill-label" id="joint-pill-name">LeftArm</span>
+        <span class="joint-pill-mode" id="joint-pill-mode">FK Rotate</span>
+        <button id="btn-reset-joint" class="btn-chip-ghost" type="button" title="Reset Selected Joint">Reset Joint</button>
+        <button id="btn-mirror-limb" class="btn-chip-ghost" type="button" title="Mirror This Limb to Opposite Side">Mirror Limb</button>
+        <button id="btn-deselect-joint" class="btn-chip-ghost" type="button" title="Exit Joint Mode (Esc)">Done</button>
+      </div>
+    </main>
+
+    <!-- Upper-Left Floating Toolbar (PoseMy.Art Style) -->
+    <header class="hud-top-left" role="toolbar" aria-label="Scene Creation Tools">
+      <div class="brand-badge" title="MacroArtPoser 3D Studio">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="4.5" r="2.2" />
+          <path d="M12 7v6.5m0 0-3.5 7m3.5-7 3.5 7M6.5 9.5l5.5 1.5 5.5-1.5" />
+        </svg>
+        <h1 class="brand-title">MacroArtPoser</h1>
+      </div>
+      <div class="toolbar-divider"></div>
+      <div id="top-left-buttons" class="toolbar-group"></div>
+    </header>
+
+    <!-- Upper-Right Floating Toolbar -->
+    <aside class="hud-top-right" role="toolbar" aria-label="Project & Studio Tools">
+      <div id="top-right-buttons" class="toolbar-group"></div>
+    </aside>
+
+    <!-- Quick Axis / Mode Indicator & View Cube Pill (Right Edge) -->
+    <aside class="hud-right-rail" aria-label="Viewport Quick Views">
+      <div class="view-rail-card">
+        <button class="rail-btn" data-view="front" title="Front View (1)">F</button>
+        <button class="rail-btn" data-view="side" title="Side View (3)">R</button>
+        <button class="rail-btn" data-view="top" title="Top View (7)">T</button>
+        <button class="rail-btn" data-view="threequarter" title="3/4 Perspective (0)">3/4</button>
+        <div class="rail-sep"></div>
+        <button class="rail-btn" id="btn-toggle-ik" title="Toggle IK Handles (I)">IK</button>
+        <button class="rail-btn" id="btn-toggle-fk" title="Toggle FK Joint Spheres (J)">FK</button>
+        <button class="rail-btn" id="btn-toggle-silhouette" title="Silhouette Check Mode">SIL</button>
+      </div>
+    </aside>
+
+    <!-- Bottom-Left Animation Scrubber + Scene Hierarchy + Context Sub-Toolbar -->
+    <section class="hud-bottom-left" aria-label="Scene Objects and Contextual Controls">
+      <!-- Animation Control Bar (shown when an animation is active on selected model) -->
+      <div id="animation-bar" class="animation-bar hidden">
+        <button id="btn-anim-play" class="btn-icon-sm primary" type="button" title="Play / Pause (Space)"></button>
+        <div class="anim-info">
+          <div class="anim-header-row">
+            <span id="anim-title" class="anim-title">Walk Cycle</span>
+            <span id="anim-frame-readout" class="anim-frame">0.00s / 1.20s</span>
+          </div>
+          <input id="anim-scrubber" type="range" min="0" max="1" step="0.002" value="0" class="studio-slider" aria-label="Animation Timeline" />
+        </div>
+        <label class="inline-toggle" title="Keep character anchored in place">
+          <input id="chk-anim-inplace" type="checkbox" checked />
+          <span>In Place</span>
+        </label>
+        <label class="inline-toggle" title="Mirror animation left/right">
+          <input id="chk-anim-mirror" type="checkbox" />
+          <span>Mirror</span>
+        </label>
+        <button id="btn-anim-freeze" class="btn-chip-accent" type="button" title="Bake current frame as editable pose">Freeze Pose</button>
+        <button id="btn-anim-stop" class="btn-icon-sm" type="button" title="Close Animation"></button>
+      </div>
+
+      <!-- Contextual Sub-Toolbar for Selected Light / Model / Prop / Group / Image -->
+      <div id="context-toolbar" class="context-toolbar hidden" role="toolbar" aria-label="Selected Item Tools"></div>
+
+      <!-- Primary Scene Objects Bar (Light, Groups, Models, Props, Images) -->
+      <div id="scene-hierarchy-bar" class="scene-hierarchy-bar" role="tablist" aria-label="Scene Objects"></div>
+    </section>
+
+    <!-- Active Floating Drawer / Popover / Modal Container -->
+    <div id="drawer-host" class="drawer-host hidden" role="dialog" aria-modal="false"></div>
+
+    <!-- Centered Modal Host (AI Photo Analyzer, Bone Mapper, Export Preview) -->
+    <div id="modal-backdrop" class="modal-backdrop hidden">
+      <div id="modal-host" class="modal-card" role="dialog" aria-modal="true"></div>
+    </div>
+
+    <!-- Toast Notifications -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- Global Drag & Drop Overlay (for .GLB/.VRM/.OBJ/Images/.JSON) -->
+    <div id="dropzone-overlay" class="dropzone-overlay hidden">
+      <div class="dropzone-box">
+        <div class="dropzone-title">Drop files into MacroArtPoser</div>
+        <div class="dropzone-sub">Rigged Models (.glb, .gltf, .vrm, .fbx) • Props (.obj, .glb) • Reference Images (.png, .jpg) • Saved Scenes/Poses (.json)</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden File Inputs -->
+  <input id="input-model-file" type="file" accept=".glb,.gltf,.vrm,.fbx" hidden />
+  <input id="input-prop-file" type="file" accept=".obj,.glb,.gltf" hidden />
+  <input id="input-image-file" type="file" accept="image/*" hidden />
+  <input id="input-scene-file" type="file" accept=".json" hidden />
+  <input id="input-pose-file" type="file" accept=".json" hidden />
+  <input id="input-library-file" type="file" accept=".json" hidden />
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

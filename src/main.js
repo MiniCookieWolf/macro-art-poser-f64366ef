@@ -1,0 +1,769 @@
+import { SceneEngine } from './engine/SceneEngine.js';
+import { StudioModals } from './ui/Modals.js';
+import { ICONS } from './ui/icons.js';
+import { BONE_LABELS } from './rig/unifiedRig.js';
+import { syncRigToCanonicalPose, getRigMappingSummary } from './rig/boneMapper.js';
+import { loadExternalRiggedModelFromFile } from './rig/openModelCatalog.js';
+import { loadCustomPropFile } from './library/propsLibrary.js';
+import { importCustomLibraryJson } from './library/customLibrary.js';
+import { BUILTIN_POSES } from './library/builtinPoses.js';
+import { MACRO_POSES } from './library/macroPoses.js';
+
+class MacroArtPoserApp {
+  constructor() {
+    this.canvas = document.getElementById('webgl-canvas');
+    this.topLeftEl = document.getElementById('top-left-buttons');
+    this.topRightEl = document.getElementById('top-right-buttons');
+    this.hierarchyEl = document.getElementById('scene-hierarchy-bar');
+    this.contextEl = document.getElementById('context-toolbar');
+    this.animBarEl = document.getElementById('animation-bar');
+    this.attachBannerEl = document.getElementById('attach-mode-banner');
+    this.attachTextEl = document.getElementById('attach-mode-text');
+    this.jointPillEl = document.getElementById('joint-inspector-pill');
+    this.toastEl = document.getElementById('toast-container');
+
+    this.practice = {
+      active: false,
+      intervalSec: 60,
+      remainingSec: 60,
+      paused: false,
+      timerId: null,
+    };
+
+    this.engine = new SceneEngine(this.canvas, {
+      onStateChange: () => this.renderUI(),
+      onAnimTick: (t, dur) => this._updateAnimReadout(t, dur),
+      onFocusPicked: (dist) => {
+        this.toast(`Macro Focus locked at ${dist.toFixed(2)}m`, 'success');
+        this.modals.refreshIfOpen();
+      },
+    });
+
+    this.modals = new StudioModals(this);
+
+    this._initStaticControls();
+    this._initFileInputs();
+    this._initDragAndDrop();
+    this._initKeyboardShortcuts();
+
+    // Load default starting figure in a natural studio stance (just like PoseMy.Art!)
+    const startPose = BUILTIN_POSES.find((p) => p.id === 'pose_relaxed_stand')?.pose;
+    this.engine.addProceduralModel('mannequin', {
+      position: [0, 0, 0],
+      pose: startPose,
+      select: true,
+      recordHistory: true,
+    });
+
+    this.renderUI();
+  }
+
+  toast(message, type = 'info') {
+    const el = document.createElement('div');
+    el.className = `toast ${type}`;
+    el.textContent = message;
+    this.toastEl.appendChild(el);
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s ease';
+      setTimeout(() => el.remove(), 260);
+    }, 3000);
+  }
+
+  // =========================================================================
+  // Master UI Renderers
+  // =========================================================================
+
+  renderUI() {
+    this.renderTopToolbars();
+    this.renderBottomHierarchy();
+    this.renderContextToolbar();
+    this.renderAnimationBar();
+    this.renderOverlays();
+  }
+
+  renderTopToolbars() {
+    const active = this.modals.activeDrawer;
+    const s = this.engine.settings;
+    const macroActive = s.macroBlur > 0.01 || s.fisheyeStrength > 0.01 || s.scaleHaze > 0.01 || s.fov > 62;
+
+    const leftTools = [
+      { id: 'models', icon: ICONS.person, label: 'Models', title: 'Add Models & Free Open-License Rigs' },
+      { id: 'props', icon: ICONS.cube, label: 'Props', title: 'Add 3D Props or Upload .OBJ/.GLB' },
+      { id: 'scenes', icon: ICONS.scenes, label: 'Macro Scenes', title: 'Premade Macro & Studio Scenes' },
+      { id: 'macroPoses', icon: ICONS.giant, label: 'Macro Poses', title: 'Macro Poses Library (Giants, Kaiju, Pickup, Sleeping)' },
+      { id: 'poses', icon: ICONS.poses, label: 'Pose Library', title: 'Standard Poses, My Custom Pose Library & Animations' },
+      { id: 'macroLens', icon: ICONS.lens, label: 'Macro Lens', title: 'Macro Scale, Depth of Field Blur, Wide & Fisheye POV', badge: macroActive },
+      { id: 'analyzer', icon: ICONS.scan, label: 'Analyze Photo', title: 'Analyze Pose from Photo, Picture or Artwork (AI)', highlight: true },
+      { id: 'addImage', icon: ICONS.image, label: 'Image', title: 'Add 2D Reference Image Plane into 3D Scene' },
+      { id: 'camera', icon: ICONS.camera, label: 'Camera', title: 'Camera FOV, Saved Positions & Gesture Practice' },
+      { id: 'export', icon: ICONS.export, label: 'Export', title: 'Export PNG, Depth, Normal, Canny, OpenPose, OBJ/GLB' },
+    ];
+
+    this.topLeftEl.innerHTML = leftTools
+      .map(
+        (t) => `
+        <button class="tool-btn ${active === t.id ? 'active' : ''} ${t.highlight ? 'highlight' : ''} ${t.badge && active !== t.id ? 'active' : ''}"
+          data-top-tool="${t.id}" type="button" title="${t.title}">
+          ${t.icon}<span class="btn-label">${t.label}</span>
+        </button>`
+      )
+      .join('');
+
+    this.topLeftEl.querySelectorAll('[data-top-tool]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.topTool;
+        if (id === 'analyzer') {
+          this.modals.openModal('analyzer');
+        } else if (id === 'addImage') {
+          document.getElementById('input-image-file').click();
+        } else if (id === 'models') {
+          this.modals.openDrawer('models', { swapMode: false });
+        } else {
+          this.modals.openDrawer(id);
+        }
+      });
+    });
+
+    const sel = this.engine.getSelectedItem();
+    this.topRightEl.innerHTML = `
+      <button class="tool-btn icon-only" id="btn-undo" type="button" title="Undo (Ctrl+Z)" ${this.engine.canUndo() ? '' : 'disabled'}>${ICONS.undo}</button>
+      <button class="tool-btn icon-only" id="btn-redo" type="button" title="Redo (Ctrl+Shift+Z)" ${this.engine.canRedo() ? '' : 'disabled'}>${ICONS.redo}</button>
+      <div class="toolbar-divider"></div>
+      <button class="tool-btn ${sel?.type === 'model' ? '' : 'hidden'}" id="btn-rig-map" type="button" title="Inspect or Customize Flexible Bone Mapping">${ICONS.bones}<span class="btn-label">Rig Map</span></button>
+      <button class="tool-btn ${active === 'saveLoad' ? 'active' : ''}" id="btn-save-load" type="button" title="Save & Load Scene / Export OBJ">${ICONS.save}<span class="btn-label">Save</span></button>
+      <button class="tool-btn icon-only ${active === 'settings' ? 'active' : ''}" id="btn-settings" type="button" title="Studio Settings & Shortcuts">${ICONS.settings}</button>
+    `;
+
+    this.topRightEl.querySelector('#btn-undo')?.addEventListener('click', () => this.engine.undo());
+    this.topRightEl.querySelector('#btn-redo')?.addEventListener('click', () => this.engine.redo());
+    this.topRightEl.querySelector('#btn-rig-map')?.addEventListener('click', () => this.modals.openModal('rigMapper'));
+    this.topRightEl.querySelector('#btn-save-load')?.addEventListener('click', () =>
+      this.modals.openDrawer('saveLoad', { alignRight: true })
+    );
+    this.topRightEl.querySelector('#btn-settings')?.addEventListener('click', () =>
+      this.modals.openDrawer('settings', { alignRight: true })
+    );
+
+    // Sync Right Rail Active States
+    document.getElementById('btn-toggle-ik')?.classList.toggle('active', s.showIK);
+    document.getElementById('btn-toggle-fk')?.classList.toggle('active', s.showFK);
+    document.getElementById('btn-toggle-silhouette')?.classList.toggle('active', s.silhouetteMode);
+  }
+
+  renderBottomHierarchy() {
+    const items = this.engine.getAllItems();
+    const selId = this.engine.selectedId;
+    const light = items.find((i) => i.type === 'light');
+    const groups = items.filter((i) => i.type === 'group');
+    const ungrouped = items.filter((i) => i.type !== 'light' && i.type !== 'group' && !i.groupId);
+
+    const renderPill = (item) => {
+      const icon =
+        item.type === 'light'
+          ? ICONS.sun
+          : item.type === 'model'
+            ? ICONS.person
+            : item.type === 'prop'
+              ? ICONS.cube
+              : item.type === 'image'
+                ? ICONS.image
+                : ICONS.group;
+      const isSelected = selId === item.id;
+      const isHidden = item.type === 'light' ? !item.gizmoVisible : !item.visible;
+      return `
+        <button class="scene-item-pill ${isSelected ? 'selected' : ''} ${isHidden ? 'hidden-obj' : ''}"
+          data-select-item="${item.id}" type="button" title="${item.name}${item.attachedTo ? ` (Attached to ${item.attachedTo.boneId})` : ''}">
+          ${icon}
+          ${item.color ? `<span class="color-dot" style="background:${item.color};"></span>` : ''}
+          <span>${item.name}</span>
+          ${item.locked ? `<span class="lock-badge">🔒</span>` : ''}
+        </button>
+      `;
+    };
+
+    let html = '';
+    if (light) html += renderPill(light);
+
+    for (const grp of groups) {
+      const children = items.filter((i) => i.groupId === grp.id);
+      html += `
+        <div class="group-container-pill">
+          <button class="group-collapse-btn" data-collapse-group="${grp.id}" title="${grp.collapsed ? 'Expand Group' : 'Collapse Group'}">
+            ${grp.collapsed ? '+' : '-'}
+          </button>
+          ${renderPill(grp)}
+          ${!grp.collapsed ? children.map(renderPill).join('') : ''}
+        </div>
+      `;
+    }
+
+    html += ungrouped.map(renderPill).join('');
+    this.hierarchyEl.innerHTML = html;
+
+    this.hierarchyEl.querySelectorAll('[data-select-item]').forEach((btn) => {
+      btn.addEventListener('click', () => this.engine.selectItem(btn.dataset.selectItem));
+    });
+    this.hierarchyEl.querySelectorAll('[data-collapse-group]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.engine.toggleGroupCollapse(btn.dataset.collapseGroup);
+      });
+    });
+  }
+
+  renderContextToolbar() {
+    const item = this.engine.getSelectedItem();
+    if (!item) {
+      this.contextEl.classList.add('hidden');
+      this.contextEl.innerHTML = '';
+      return;
+    }
+
+    this.contextEl.classList.remove('hidden');
+    const mode = this.engine.transformMode;
+    const isHidden = item.type === 'light' ? !item.gizmoVisible : !item.visible;
+
+    const btn = (id, icon, label, title, opts = {}) => `
+      <button class="tool-btn ${opts.active ? 'active' : ''} ${opts.danger ? 'danger' : ''}" data-ctx="${id}" type="button" title="${title}">
+        ${icon}<span class="btn-label">${label}</span>
+      </button>`;
+
+    let html = '';
+
+    if (item.type === 'light') {
+      html += btn('lightSettings', ICONS.bulb, 'Light', 'Light Intensity, Color & Shadows');
+      html += btn('move', ICONS.move, 'Move', 'Move Light (G)', { active: mode === 'translate' });
+      html += btn('rotate', ICONS.rotate, 'Rotate', 'Rotate Light Direction (R)', { active: mode === 'rotate' });
+      html += btn('hide', isHidden ? ICONS.eyeOff : ICONS.eye, isHidden ? 'Show' : 'Hide', 'Toggle Light Gizmo Arrows (H)');
+      html += btn('lock', item.locked ? ICONS.lock : ICONS.unlock, item.locked ? 'Unlock' : 'Lock', 'Lock Light Position');
+    } else if (item.type === 'model') {
+      html += btn('poses', ICONS.poses, 'Poses', 'Poses, Custom Library & Animations');
+      html += btn('macroPoses', ICONS.giant, 'Macro', 'Macro Poses Library (Giants & Kaiju)');
+      html += btn('hands', ICONS.hand, 'Hands', 'Pre-Made Left/Right Hand Poses');
+      html += '<div class="toolbar-divider"></div>';
+      html += btn('move', ICONS.move, 'Move', 'Move Model (G)', { active: mode === 'translate' && !this.engine.selectedJoint && !this.engine.selectedIK });
+      html += btn('rotate', ICONS.rotate, 'Rotate', 'Rotate Whole Model (R)', { active: mode === 'rotate' && !this.engine.selectedJoint });
+      html += btn('scale', ICONS.scale, 'Scale', 'Scale / Resize Giant or Tiny Figure (S)', { active: mode === 'scale' });
+      html += '<div class="toolbar-divider"></div>';
+      html += btn('flip', ICONS.flip, 'Flip', 'Switch / Mirror Pose Sides (F/X)');
+      html += btn('swapModel', ICONS.swap, 'Swap', 'Change Model Type (Keep Exact Pose)');
+      html += btn('copyPose', ICONS.copy, 'Copy Pose', 'Copy Current Pose');
+      if (this.engine.copiedPose) {
+        html += btn('pastePose', ICONS.bookmark, 'Paste', 'Paste Copied Pose onto Selected Model', { active: true });
+      }
+      html += btn('savePoseLib', ICONS.bookmark, 'Save Pose', 'Save Current Pose to My Pose Library');
+      html += btn('groups', ICONS.group, 'Group', 'Assign to Group');
+      html += btn('duplicate', ICONS.copy, 'Dup', 'Duplicate Model (Shift+D)');
+      html += btn('color', ICONS.palette, 'Color', 'Change Model Color');
+      html += btn('hide', isHidden ? ICONS.eyeOff : ICONS.eye, '', 'Show/Hide (H)');
+      html += btn('lock', item.locked ? ICONS.lock : ICONS.unlock, '', 'Lock/Unlock');
+      html += btn('delete', ICONS.trash, '', 'Delete (Del)', { danger: true });
+    } else if (item.type === 'prop') {
+      html += btn('move', ICONS.move, 'Move', 'Move Prop (G)', { active: mode === 'translate' });
+      html += btn('rotate', ICONS.rotate, 'Rotate', 'Rotate Prop (R)', { active: mode === 'rotate' });
+      html += btn('scale', ICONS.scale, 'Scale', 'Scale Prop (S)', { active: mode === 'scale' });
+      html += '<div class="toolbar-divider"></div>';
+      html += item.attachedTo
+        ? btn('detachJoint', ICONS.unlink, 'Detach', `Detach from ${item.attachedTo.boneId}`, { active: true })
+        : btn('attachJoint', ICONS.link, 'Attach to Joint', 'Attach Prop to a Model Joint');
+      html += btn('groups', ICONS.group, 'Group', 'Assign to Group');
+      html += btn('duplicate', ICONS.copy, 'Dup', 'Duplicate Prop (Shift+D)');
+      html += btn('color', ICONS.palette, 'Color', 'Change Prop Color');
+      html += btn('hide', isHidden ? ICONS.eyeOff : ICONS.eye, '', 'Show/Hide (H)');
+      html += btn('lock', item.locked ? ICONS.lock : ICONS.unlock, '', 'Lock/Unlock');
+      html += btn('delete', ICONS.trash, '', 'Delete (Del)', { danger: true });
+    } else if (item.type === 'image') {
+      html += btn('move', ICONS.move, 'Move', 'Move Image (G)', { active: mode === 'translate' });
+      html += btn('rotate', ICONS.rotate, 'Rotate', 'Rotate Image (R)', { active: mode === 'rotate' });
+      html += btn('scale', ICONS.scale, 'Scale', 'Scale Image (S)', { active: mode === 'scale' });
+      html += `<label class="inline-toggle" style="padding:0 8px;"><span>Opacity</span><input id="ctx-img-opacity" type="range" min="0.1" max="1" step="0.05" value="${item.opacity}" style="width:70px;" /></label>`;
+      html += btn('duplicate', ICONS.copy, 'Dup', 'Duplicate Image (Shift+D)');
+      html += btn('hide', isHidden ? ICONS.eyeOff : ICONS.eye, '', 'Show/Hide (H)');
+      html += btn('lock', item.locked ? ICONS.lock : ICONS.unlock, '', 'Lock/Unlock');
+      html += btn('delete', ICONS.trash, '', 'Delete (Del)', { danger: true });
+    } else if (item.type === 'group') {
+      html += btn('move', ICONS.move, 'Move Group', 'Move Group (G)', { active: mode === 'translate' });
+      html += btn('rotate', ICONS.rotate, 'Rotate', 'Rotate Group (R)', { active: mode === 'rotate' });
+      html += btn('scale', ICONS.scale, 'Scale', 'Scale Group (S)', { active: mode === 'scale' });
+      html += btn('groups', ICONS.group, 'Manage', 'Rename / Manage Groups');
+      html += btn('hide', isHidden ? ICONS.eyeOff : ICONS.eye, '', 'Show/Hide (H)');
+      html += btn('lock', item.locked ? ICONS.lock : ICONS.unlock, '', 'Lock/Unlock');
+      html += btn('delete', ICONS.trash, '', 'Ungroup & Delete', { danger: true });
+    }
+
+    this.contextEl.innerHTML = html;
+
+    this.contextEl.querySelector('#ctx-img-opacity')?.addEventListener('input', (e) => {
+      this.engine.setImageOpacity(item.id, Number(e.target.value));
+    });
+
+    this.contextEl.querySelectorAll('[data-ctx]').forEach((b) => {
+      b.addEventListener('click', () => this._handleContextAction(b.dataset.ctx, item));
+    });
+  }
+
+  _handleContextAction(action, item) {
+    switch (action) {
+      case 'lightSettings': this.modals.openDrawer('light'); break;
+      case 'poses': this.modals.openDrawer('poses', { tab: 'builtin' }); break;
+      case 'macroPoses': this.modals.openDrawer('macroPoses'); break;
+      case 'savePoseLib': this.modals.openDrawer('poses', { tab: 'custom', force: true }); break;
+      case 'hands': this.modals.openDrawer('hands'); break;
+      case 'move': this.engine.setTransformMode('translate'); break;
+      case 'rotate': this.engine.setTransformMode('rotate'); break;
+      case 'scale': this.engine.setTransformMode('scale'); break;
+      case 'flip':
+        this.engine.mirrorSelectedPose();
+        this.toast('Mirrored pose left ↔ right', 'info');
+        break;
+      case 'swapModel':
+        this.modals.openDrawer('models', { swapMode: true, force: true });
+        break;
+      case 'copyPose':
+        this.engine.copiedPose = syncRigToCanonicalPose(item.rigAdapter);
+        this.toast('Copied full pose to clipboard', 'info');
+        this.renderContextToolbar();
+        break;
+      case 'pastePose':
+        if (this.engine.copiedPose) {
+          this.engine.applyPose(this.engine.copiedPose);
+          this.toast('Pasted pose onto model', 'success');
+        }
+        break;
+      case 'attachJoint':
+        this.engine.startAttachPropToJoint(item.id);
+        break;
+      case 'detachJoint':
+        this.engine.detachPropFromJoint(item.id);
+        this.toast('Detached prop from joint', 'info');
+        break;
+      case 'groups': this.modals.openDrawer('groups'); break;
+      case 'duplicate': this.engine.duplicateSelected(); break;
+      case 'color': this.modals.openDrawer('color'); break;
+      case 'hide': this.engine.toggleItemVisibility(item.id); break;
+      case 'lock': this.engine.toggleItemLock(item.id); break;
+      case 'delete': this.engine.deleteItem(item.id); break;
+      default: break;
+    }
+  }
+
+  renderAnimationBar() {
+    const a = this.engine.activeAnim;
+    if (!a.clipId) {
+      this.animBarEl.classList.add('hidden');
+      return;
+    }
+    this.animBarEl.classList.remove('hidden');
+    document.getElementById('anim-title').textContent = a.name || 'Animation';
+    document.getElementById('btn-anim-play').innerHTML = a.playing ? ICONS.pause : ICONS.play;
+    document.getElementById('btn-anim-stop').innerHTML = ICONS.close;
+    document.getElementById('chk-anim-inplace').checked = a.inPlace;
+    document.getElementById('chk-anim-mirror').checked = a.mirror;
+    this._updateAnimReadout(a.time, a.duration);
+  }
+
+  _updateAnimReadout(t, dur) {
+    const scrub = document.getElementById('anim-scrubber');
+    const readout = document.getElementById('anim-frame-readout');
+    if (scrub) scrub.value = t;
+    if (readout) readout.textContent = `${(t * dur).toFixed(2)}s / ${dur.toFixed(2)}s`;
+  }
+
+  renderOverlays() {
+    // Attach-to-Joint banner
+    if (this.engine.attachMode.active) {
+      this.attachBannerEl.classList.remove('hidden');
+      this.attachTextEl.textContent = this.engine.attachMode.targetModelId
+        ? 'Now click a glowing pink joint sphere on the character to attach the prop!'
+        : 'Step 1: Click a glowing cyan 3D character model to select it';
+    } else if (this.engine.settings.pickFocusMode) {
+      this.attachBannerEl.classList.remove('hidden');
+      this.attachTextEl.textContent = 'Click-to-Focus active: Click any point on the giant or prop to lock Macro Focus Distance';
+    } else {
+      this.attachBannerEl.classList.add('hidden');
+    }
+
+    // Selected Joint / IK Inspector Pill
+    if (this.engine.selectedJoint || this.engine.selectedIK) {
+      this.jointPillEl.classList.remove('hidden');
+      const isIK = Boolean(this.engine.selectedIK);
+      document.getElementById('joint-pill-name').textContent = isIK
+        ? `${this.engine.selectedIK} Handle`
+        : BONE_LABELS[this.engine.selectedJoint] || this.engine.selectedJoint;
+      document.getElementById('joint-pill-mode').textContent = isIK ? 'IK Drag' : 'FK Rotate';
+      document.getElementById('btn-reset-joint').classList.toggle('hidden', isIK);
+      document.getElementById('btn-mirror-limb').classList.toggle('hidden', isIK);
+    } else {
+      this.jointPillEl.classList.add('hidden');
+    }
+  }
+
+  // =========================================================================
+  // Timed Gesture Practice Mode
+  // =========================================================================
+
+  startGesturePractice(seconds = 60) {
+    this.stopGesturePractice();
+    this.practice = {
+      active: true,
+      intervalSec: seconds,
+      remainingSec: seconds,
+      paused: false,
+      timerId: null,
+    };
+    document.getElementById('practice-hud').classList.remove('hidden');
+    document.getElementById('btn-practice-pause').innerHTML = ICONS.pause;
+    document.getElementById('btn-practice-next').innerHTML = ICONS.next;
+    document.getElementById('btn-practice-stop').innerHTML = ICONS.close;
+    this._nextPracticePose();
+    this.practice.timerId = setInterval(() => {
+      if (this.practice.paused) return;
+      this.practice.remainingSec--;
+      if (this.practice.remainingSec <= 0) {
+        this.practice.remainingSec = this.practice.intervalSec;
+        this._nextPracticePose();
+      }
+      this._renderPracticeTimer();
+    }, 1000);
+  }
+
+  _nextPracticePose() {
+    const pool = [...BUILTIN_POSES.slice(2), ...MACRO_POSES];
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    const model = this.engine.getAllItems().find((i) => i.type === 'model');
+    if (model) {
+      this.engine.selectItem(model.id);
+      this.engine.applyPose(pick.pose, model.id, false);
+    }
+    const angle = Math.random() * Math.PI * 2;
+    this.engine.camera.position.set(Math.sin(angle) * 3.1, 1.3 + Math.random() * 0.6, Math.cos(angle) * 3.1);
+    this.engine.orbit.update();
+    document.getElementById('practice-pose-label').textContent = pick.name;
+    this.practice.remainingSec = this.practice.intervalSec;
+    this._renderPracticeTimer();
+  }
+
+  _renderPracticeTimer() {
+    const m = Math.floor(this.practice.remainingSec / 60);
+    const s = this.practice.remainingSec % 60;
+    document.getElementById('practice-timer').textContent = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+
+  stopGesturePractice() {
+    if (this.practice.timerId) clearInterval(this.practice.timerId);
+    this.practice.active = false;
+    document.getElementById('practice-hud').classList.add('hidden');
+  }
+
+  // =========================================================================
+  // Static Controls, File Uploads, Drag & Drop, Keyboard Shortcuts
+  // =========================================================================
+
+  _initStaticControls() {
+    // Right Quick-View Rail
+    document.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => this.engine.setCameraPreset(btn.dataset.view));
+    });
+    document.getElementById('btn-toggle-ik')?.addEventListener('click', () => {
+      this.engine.updateSettings({ showIK: !this.engine.settings.showIK });
+    });
+    document.getElementById('btn-toggle-fk')?.addEventListener('click', () => {
+      this.engine.updateSettings({ showFK: !this.engine.settings.showFK });
+    });
+    document.getElementById('btn-toggle-silhouette')?.addEventListener('click', () => {
+      this.engine.updateSettings({ silhouetteMode: !this.engine.settings.silhouetteMode });
+    });
+
+    // Joint Inspector Pill
+    document.getElementById('btn-reset-joint')?.addEventListener('click', () => this.engine.resetSelectedJoint());
+    document.getElementById('btn-mirror-limb')?.addEventListener('click', () => this.engine.mirrorSelectedLimb());
+    document.getElementById('btn-deselect-joint')?.addEventListener('click', () => this.engine.deselectSubControl());
+
+    // Attach / Focus cancel banner
+    document.getElementById('btn-cancel-attach')?.addEventListener('click', () => {
+      if (this.engine.attachMode.active) this.engine.cancelAttachMode();
+      if (this.engine.settings.pickFocusMode) this.engine.updateSettings({ pickFocusMode: false });
+    });
+
+    // Animation Bar controls
+    document.getElementById('btn-anim-play')?.addEventListener('click', () => this.engine.toggleAnimationPlay());
+    document.getElementById('anim-scrubber')?.addEventListener('input', (e) => {
+      this.engine.scrubAnimation(Number(e.target.value));
+    });
+    document.getElementById('chk-anim-inplace')?.addEventListener('change', (e) => {
+      this.engine.setAnimationOptions({ inPlace: e.target.checked });
+    });
+    document.getElementById('chk-anim-mirror')?.addEventListener('change', (e) => {
+      this.engine.setAnimationOptions({ mirror: e.target.checked });
+    });
+    document.getElementById('btn-anim-freeze')?.addEventListener('click', () => {
+      this.engine.freezeAnimationToPose();
+      this.toast('Frozen animation frame into editable pose!', 'success');
+    });
+    document.getElementById('btn-anim-stop')?.addEventListener('click', () => this.engine.stopAnimation());
+
+    // Practice HUD controls
+    document.getElementById('btn-practice-pause')?.addEventListener('click', () => {
+      this.practice.paused = !this.practice.paused;
+      document.getElementById('btn-practice-pause').innerHTML = this.practice.paused ? ICONS.play : ICONS.pause;
+    });
+    document.getElementById('btn-practice-next')?.addEventListener('click', () => this._nextPracticePose());
+    document.getElementById('btn-practice-stop')?.addEventListener('click', () => this.stopGesturePractice());
+  }
+
+  _initFileInputs() {
+    // 1. Custom Rigged Model (.glb, .gltf, .vrm, .fbx)
+    document.getElementById('input-model-file').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      await this._importRiggedModelFile(f);
+    });
+
+    // 2. Custom Prop (.obj, .glb)
+    document.getElementById('input-prop-file').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        const group = await loadCustomPropFile(f);
+        this.engine.addCustomPropGroup(group, group.name);
+        this.toast(`Imported custom prop: ${group.name}`, 'success');
+      } catch (err) {
+        console.error(err);
+        this.toast('Could not parse prop file (.OBJ or .GLB supported)', 'warn');
+      }
+    });
+
+    // 3. 2D Reference Image Plane
+    document.getElementById('input-image-file').addEventListener('change', (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        this.engine.addReferenceImage(reader.result, f.name.replace(/\.[^.]+$/, ''));
+        this.toast(`Added 2D reference image: ${f.name}`, 'success');
+      };
+      reader.readAsDataURL(f);
+    });
+
+    // 4. Load Scene JSON
+    document.getElementById('input-scene-file').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        await this.engine.loadSceneData(data, {
+          replace: this.modals.sceneReplace,
+          addAsGroup: !this.modals.sceneReplace,
+        });
+        this.toast(`Loaded scene from ${f.name}`, 'success');
+      } catch (err) {
+        console.error(err);
+        this.toast('Invalid scene JSON file', 'warn');
+      }
+    });
+
+    // 5. Load Single Pose JSON
+    document.getElementById('input-pose-file').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        const data = JSON.parse(await f.text());
+        const pose = data.pose || data;
+        if (!pose?.bones) throw new Error('Missing bones');
+        this.modals._ensureModelSelected();
+        this.engine.applyPose(pose);
+        this.toast(`Loaded pose from ${f.name}`, 'success');
+      } catch {
+        this.toast('Invalid pose JSON file', 'warn');
+      }
+    });
+
+    // 6. Import Pose Library Pack JSON
+    document.getElementById('input-library-file').addEventListener('change', async (e) => {
+      const f = e.target.files?.[0];
+      e.target.value = '';
+      if (!f) return;
+      try {
+        const res = importCustomLibraryJson(await f.text());
+        this.toast(`Imported ${res.added} poses into My Pose Library!`, 'success');
+        this.modals.refreshIfOpen();
+      } catch (err) {
+        this.toast(err.message || 'Could not import pose library JSON', 'warn');
+      }
+    });
+  }
+
+  async _importRiggedModelFile(file) {
+    this.toast(`Loading ${file.name} & auto-mapping humanoid skeleton...`, 'info');
+    try {
+      const adapter = await loadExternalRiggedModelFromFile(file);
+      const sum = getRigMappingSummary(adapter);
+      const sel = this.engine.getSelectedItem();
+      if (this.modals.modelsSwapMode && sel?.type === 'model') {
+        this.engine.swapSelectedModel(adapter);
+      } else {
+        this.engine.addExternalModelAdapter(adapter);
+      }
+      this.toast(
+        `Loaded ${adapter.modelName} — auto-mapped ${sum.mappedCore}/${sum.totalCore} core bones!`,
+        'success'
+      );
+      if (sum.mappedCore < 10) {
+        this.modals.openModal('rigMapper');
+      }
+    } catch (err) {
+      console.error(err);
+      this.toast(`Failed to parse ${file.name}. Ensure valid .GLB, .GLTF, .VRM, or .FBX.`, 'warn');
+    }
+  }
+
+  _initDragAndDrop() {
+    const overlay = document.getElementById('dropzone-overlay');
+    let dragCounter = 0;
+
+    window.addEventListener('dragenter', (e) => {
+      if (this.modals.activeModal === 'analyzer') return;
+      e.preventDefault();
+      dragCounter++;
+      overlay.classList.remove('hidden');
+    });
+
+    window.addEventListener('dragover', (e) => {
+      if (this.modals.activeModal === 'analyzer') return;
+      e.preventDefault();
+    });
+
+    window.addEventListener('dragleave', () => {
+      dragCounter = Math.max(0, dragCounter - 1);
+      if (dragCounter === 0) overlay.classList.add('hidden');
+    });
+
+    window.addEventListener('drop', async (e) => {
+      if (this.modals.activeModal === 'analyzer') return;
+      e.preventDefault();
+      dragCounter = 0;
+      overlay.classList.add('hidden');
+
+      const file = e.dataTransfer?.files?.[0];
+      if (!file) return;
+      const ext = file.name.split('.').pop()?.toLowerCase();
+
+      if (['glb', 'gltf', 'vrm', 'fbx'].includes(ext)) {
+        await this._importRiggedModelFile(file);
+      } else if (ext === 'obj') {
+        const group = await loadCustomPropFile(file);
+        this.engine.addCustomPropGroup(group, group.name);
+        this.toast(`Imported .OBJ prop: ${group.name}`, 'success');
+      } else if (file.type.startsWith('image/')) {
+        const reader = new FileReader();
+        reader.onload = () => {
+          this.engine.addReferenceImage(reader.result, file.name.replace(/\.[^.]+$/, ''));
+          this.toast(`Added reference image: ${file.name}`, 'success');
+        };
+        reader.readAsDataURL(file);
+      } else if (ext === 'json') {
+        try {
+          const data = JSON.parse(await file.text());
+          if (data.format === 'macroartposer-pose-library') {
+            const res = importCustomLibraryJson(JSON.stringify(data));
+            this.toast(`Imported ${res.added} poses into My Pose Library`, 'success');
+          } else if (data.format === 'macroartposer-pose' || data.bones) {
+            this.modals._ensureModelSelected();
+            this.engine.applyPose(data.pose || data);
+            this.toast(`Applied pose from ${file.name}`, 'success');
+          } else if (data.items) {
+            await this.engine.loadSceneData(data, { replace: true });
+            this.toast(`Loaded scene from ${file.name}`, 'success');
+          }
+        } catch {
+          this.toast('Unrecognized JSON format', 'warn');
+        }
+      }
+    });
+
+    // Global clipboard paste support for AI Photo Pose Analyzer
+    window.addEventListener('paste', (e) => this.modals.handleClipboardPaste(e));
+  }
+
+  _initKeyboardShortcuts() {
+    window.addEventListener('keydown', (e) => {
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+
+      const key = e.key.toLowerCase();
+
+      if ((e.ctrlKey || e.metaKey) && key === 'z') {
+        e.preventDefault();
+        if (e.shiftKey) this.engine.redo();
+        else this.engine.undo();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && key === 'y') {
+        e.preventDefault();
+        this.engine.redo();
+        return;
+      }
+
+      if (key === 'escape') {
+        if (this.engine.attachMode.active) this.engine.cancelAttachMode();
+        else if (this.engine.settings.pickFocusMode) this.engine.updateSettings({ pickFocusMode: false });
+        else if (this.modals.activeModal) this.modals.closeModal();
+        else if (this.engine.selectedJoint || this.engine.selectedIK) this.engine.deselectSubControl();
+        else if (this.modals.activeDrawer) this.modals.closeDrawer();
+        return;
+      }
+
+      if (e.shiftKey && key === 'd') {
+        e.preventDefault();
+        this.engine.duplicateSelected();
+        return;
+      }
+
+      switch (key) {
+        case 'g': this.engine.setTransformMode('translate'); break;
+        case 'r': this.engine.setTransformMode('rotate'); break;
+        case 's': this.engine.setTransformMode('scale'); break;
+        case 'f':
+        case 'x':
+          this.engine.mirrorSelectedPose();
+          break;
+        case 'i':
+          this.engine.updateSettings({ showIK: !this.engine.settings.showIK });
+          break;
+        case 'j':
+          this.engine.updateSettings({ showFK: !this.engine.settings.showFK });
+          break;
+        case 'h':
+          if (this.engine.selectedId) this.engine.toggleItemVisibility(this.engine.selectedId);
+          break;
+        case 'delete':
+        case 'backspace':
+          if (this.engine.selectedId && this.engine.selectedId !== 'light_main') {
+            this.engine.deleteItem(this.engine.selectedId);
+          }
+          break;
+        case ' ':
+          if (this.engine.activeAnim.clipId) {
+            e.preventDefault();
+            this.engine.toggleAnimationPlay();
+          }
+          break;
+        case '1': this.engine.setCameraPreset('front'); break;
+        case '3': this.engine.setCameraPreset('side'); break;
+        case '7': this.engine.setCameraPreset('top'); break;
+        case '0': this.engine.setCameraPreset('threequarter'); break;
+        default: break;
+      }
+    });
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  window.__macroArtPoser = new MacroArtPoserApp();
+});
