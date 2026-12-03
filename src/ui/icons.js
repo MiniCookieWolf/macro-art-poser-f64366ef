@@ -52,4 +52,5 @@ export const ICONS = {
   device: svg('<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>'),
   chevronDown: svg('<polyline points="6 9 12 15 18 9"/>'),
   chevronUp: svg('<polyline points="18 15 12 9 6 15"/>'),
+  mouth: svg('<path d="M4 11c2.5 5.5 13.5 5.5 16 0"/><path d="M4 11c2.5-2.5 5.5-2.5 8 0 2.5-2.5 5.5-2.5 8 0"/><path d="M7.5 13.5c2 2.2 7 2.2 9 0"/>'),
 };

@@ -17,6 +17,7 @@ import {
   applyCanonicalPoseToRig,
   syncRigToCanonicalPose,
   rebuildRestCalibration,
+  setRigMouthOpen,
 } from '../rig/boneMapper.js';
 import { buildProceduralModel, setModelColor } from '../rig/proceduralModels.js';
 import { loadExternalRiggedModelFromUrl } from '../rig/openModelCatalog.js';
@@ -958,6 +959,15 @@ export class SceneEngine {
     const curr = syncRigToCanonicalPose(item.rigAdapter);
     const updated = applyHandPoseToCanonical(curr, handPreset, targetSide);
     this.applyPose(updated, item.id, true);
+  }
+
+  setModelMouthOpen(modelId, amount01, recordHistory = false) {
+    const item = modelId ? this.items.get(modelId) : this.getSelectedItem();
+    if (!item || item.type !== 'model' || !item.rigAdapter?.supportsMouth) return 0;
+    const v = setRigMouthOpen(item.rigAdapter, amount01);
+    if (recordHistory) this.pushHistory('Mouth Pose');
+    this._notify();
+    return v;
   }
 
   mirrorSelectedPose() {

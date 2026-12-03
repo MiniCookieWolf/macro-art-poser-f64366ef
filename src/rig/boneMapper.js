@@ -18,9 +18,17 @@ import {
  *  - Heuristic topology fallback for unnamed/custom rigs
  */
 
+function stripNamespaces(name) {
+  let s = (name || '').toLowerCase();
+  // Strip Maya / VRM colon namespaces (e.g. "vis_char_059:mixamorig:LeftArm")
+  if (s.includes(':')) {
+    s = s.slice(s.lastIndexOf(':') + 1);
+  }
+  return s;
+}
+
 function normalizeName(name) {
-  return (name || '')
-    .toLowerCase()
+  return stripNamespaces(name)
     .replace(/^mixamorig[:_]?/, '')
     .replace(/^def[-_.]?/, '')
     .replace(/^j_bip_[clr]_/, (m) => {
@@ -39,7 +47,7 @@ function normalizeName(name) {
 }
 
 function detectSide(rawName) {
-  const s = (rawName || '').toLowerCase();
+  const s = stripNamespaces(rawName);
   if (/(^|[^a-z])(left|l)([^a-z]|$)/.test(s) || /[._-]l\d*$/.test(s) || /^l[_.-]/.test(s) || /_l_/.test(s) || /left/.test(s)) {
     if (!/right/.test(s)) return 'Left';
   }
@@ -216,12 +224,70 @@ function getBoneDepth(obj) {
   return d;
 }
 
+const MOUTH_MORPH_PATTERNS = [
+  { rx: /^jaw[_ ]?open$/i, weight: 1.0, prio: 100 },
+  { rx: /^mouth[_ ]?open$/i, weight: 1.0, prio: 98 },
+  { rx: /fcl[_ .]?mth[_ .]?a$/i, weight: 1.0, prio: 95 },
+  { rx: /mth[_ .]?a$/i, weight: 1.0, prio: 92 },
+  { rx: /vrc[_ .]?v[_ .]?aa$/i, weight: 1.0, prio: 90 },
+  { rx: /viseme[_ .]?aa$/i, weight: 1.0, prio: 88 },
+  { rx: /vrc[_ .]?v[_ .]?oh$/i, weight: 1.0, prio: 84 },
+  { rx: /vrc[_ .]?v[_ .]?ou$/i, weight: 0.9, prio: 80 },
+  { rx: /mouth[_ ]?a$/i, weight: 1.0, prio: 78 },
+  { rx: /^aa$/i, weight: 1.0, prio: 75 },
+  { rx: /^a$/i, weight: 1.0, prio: 72 },
+  { rx: /jawopen|mouthopen|open[_ ]?mouth/i, weight: 1.0, prio: 70 },
+  { rx: /^oh$|viseme[_ .]?oh/i, weight: 0.9, prio: 60 },
+];
+
+function detectMouthControls(root, bones) {
+  let jawBone = null;
+  let bestJawScore = 0;
+
+  for (const bone of bones) {
+    const norm = normalizeName(bone.name);
+    if (!norm) continue;
+    if (/upper|top|end|tip|teeth|tongue|left|right/.test(norm)) continue;
+    let score = 0;
+    if (/^(lower )?jaw ?0?1?$/.test(norm)) score = 100;
+    else if (/mandible|mouth lower|chin jaw/.test(norm)) score = 90;
+    else if (/\bjaw\b/.test(norm)) score = 80;
+    if (score > bestJawScore) {
+      bestJawScore = score;
+      jawBone = bone;
+    }
+  }
+
+  const mouthMorphs = [];
+  root.traverse((obj) => {
+    if (!obj.isMesh || !obj.morphTargetDictionary || !obj.morphTargetInfluences) return;
+    let best = null;
+    for (const [morphName, idx] of Object.entries(obj.morphTargetDictionary)) {
+      const clean = stripNamespaces(morphName).replace(/^blendshape\d*\./i, '').trim();
+      for (const pat of MOUTH_MORPH_PATTERNS) {
+        if (pat.rx.test(clean) || pat.rx.test(morphName)) {
+          if (!best || pat.prio > best.prio) {
+            best = { mesh: obj, index: idx, name: morphName, weight: pat.weight, prio: pat.prio };
+          }
+          break;
+        }
+      }
+    }
+    if (best) {
+      mouthMorphs.push(best);
+    }
+  });
+
+  return { jawBone, mouthMorphs };
+}
+
 /**
  * Normalize an external imported rigged model:
  * - Scales uniformly to ~1.75m height
  * - Places lowest point at y = 0, centered on X/Z
  * - Orients facing +Z (checks LeftShoulder vs RightShoulder X sign)
  * - Captures rest pose world/local quaternions + A-pose -> T-pose alignment offset
+ * - Auto-detects skeletal Jaw bone and/or Mouth Open morph targets
  */
 export function createRigAdapter(root, customBoneMap = null, isProcedural = false) {
   // Wrap in clean normalized container
@@ -269,6 +335,17 @@ export function createRigAdapter(root, customBoneMap = null, isProcedural = fals
     }
   }
 
+  const { jawBone, mouthMorphs } = detectMouthControls(root, bones);
+  const supportsMouth = Boolean(jawBone || mouthMorphs.length > 0);
+  const mouthSupportLabel =
+    jawBone && mouthMorphs.length > 0
+      ? 'Jaw Rig + Morphs'
+      : jawBone
+        ? 'Jaw Rig'
+        : mouthMorphs.length > 0
+          ? 'Morph Targets'
+          : 'None';
+
   const adapter = {
     isProcedural,
     container,
@@ -283,6 +360,14 @@ export function createRigAdapter(root, customBoneMap = null, isProcedural = fals
     hipsRestWorldY: 0.95,
     canonicalPose: createEmptyPose(),
     boneToCanonical: new Map(),
+    // Mouth / Jaw controls
+    jawBone,
+    jawRestQuat: jawBone ? jawBone.quaternion.clone() : null,
+    jawMaxAngle: root.userData?.jawMaxAngle || 0.62,
+    mouthMorphs,
+    supportsMouth,
+    mouthSupportLabel,
+    mouthOpen: 0,
   };
 
   rebuildRestCalibration(adapter);
@@ -362,6 +447,36 @@ export function rebuildRestCalibration(adapter) {
 }
 
 /**
+ * Open or close the character's mouth (0 = closed, 1 = wide open)
+ * using either a detected skeletal Jaw bone, mouth morph targets, or both.
+ */
+export function setRigMouthOpen(adapter, value01 = 0) {
+  if (!adapter) return 0;
+  const v = THREE.MathUtils.clamp(Number(value01) || 0, 0, 1);
+  adapter.mouthOpen = v;
+  if (adapter.canonicalPose) {
+    adapter.canonicalPose.mouthOpen = v;
+  }
+
+  if (adapter.jawBone && adapter.jawRestQuat) {
+    const angle = v * (adapter.jawMaxAngle || 0.62);
+    const deltaQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), angle);
+    adapter.jawBone.quaternion.copy(adapter.jawRestQuat).multiply(deltaQ);
+    adapter.jawBone.updateMatrixWorld(true);
+  }
+
+  if (Array.isArray(adapter.mouthMorphs) && adapter.mouthMorphs.length > 0) {
+    for (const m of adapter.mouthMorphs) {
+      if (m.mesh?.morphTargetInfluences && m.index < m.mesh.morphTargetInfluences.length) {
+        m.mesh.morphTargetInfluences[m.index] = v * (m.weight ?? 1.0);
+      }
+    }
+  }
+
+  return v;
+}
+
+/**
  * Apply a Canonical Pose to ANY RigAdapter (procedural OR external GLB/VRM/FBX).
  * Uses exact world-basis retargeting:
  *   TargetWorldQuat(bone) = ContainerWorldQuat * Q_canon_world(bone) * RestWorldQuat(bone)
@@ -387,6 +502,7 @@ export function applyCanonicalPoseToRig(adapter, pose) {
         adapter.restLocalPos.Hips.z + off[2]
       );
     }
+    setRigMouthOpen(adapter, adapter.canonicalPose.mouthOpen ?? 0);
     adapter.container.updateMatrixWorld(true);
     return;
   }
@@ -446,6 +562,7 @@ export function applyCanonicalPoseToRig(adapter, pose) {
     hips.position.copy(adapter.restLocalPos.Hips).add(localDelta);
   }
 
+  setRigMouthOpen(adapter, adapter.canonicalPose.mouthOpen ?? 0);
   adapter.container.updateMatrixWorld(true);
 }
 
@@ -454,6 +571,7 @@ export function applyCanonicalPoseToRig(adapter, pose) {
  * (called after manual FK gizmo rotation or IK dragging).
  */
 export function syncRigToCanonicalPose(adapter) {
+  adapter.canonicalPose.mouthOpen = adapter.mouthOpen || 0;
   if (adapter.isProcedural) {
     for (const id of ALL_CANONICAL_BONES) {
       const bone = adapter.boneMap[id];
@@ -522,5 +640,7 @@ export function getRigMappingSummary(adapter) {
     totalCore: CORE_BONES.length,
     totalMapped,
     totalBonesInFile: adapter.allBones.length,
+    supportsMouth: Boolean(adapter.supportsMouth),
+    mouthSupportLabel: adapter.mouthSupportLabel || 'None',
   };
 }

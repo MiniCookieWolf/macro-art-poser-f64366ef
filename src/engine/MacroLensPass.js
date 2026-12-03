@@ -124,6 +124,8 @@ const MACRO_FRAG = /* glsl */ `
     }
 
     gl_FragColor = finalColor;
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
   }
 `;
 
@@ -155,6 +157,7 @@ export class MacroLensPass {
       fragmentShader: MACRO_FRAG,
       depthWrite: false,
       depthTest: false,
+      toneMapped: true,
     });
 
     const quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
@@ -169,7 +172,7 @@ export class MacroLensPass {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       format: THREE.RGBAFormat,
-      type: THREE.UnsignedByteType,
+      type: THREE.HalfFloatType,
       depthTexture,
     });
   }

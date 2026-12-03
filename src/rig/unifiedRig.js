@@ -174,6 +174,7 @@ export function createEmptyPose() {
   return {
     bones,
     hipsOffset: [0, 0, 0],
+    mouthOpen: 0,
   };
 }
 
@@ -184,16 +185,18 @@ export function clonePose(pose) {
     bones[id] = q ? [q[0], q[1], q[2], q[3]] : [0, 0, 0, 1];
   }
   const h = pose?.hipsOffset || [0, 0, 0];
-  return { bones, hipsOffset: [h[0], h[1], h[2]] };
+  const mouthOpen = typeof pose?.mouthOpen === 'number' ? THREE.MathUtils.clamp(pose.mouthOpen, 0, 1) : 0;
+  return { bones, hipsOffset: [h[0], h[1], h[2]], mouthOpen };
 }
 
 /**
  * Helper to create a canonical pose from friendly Euler degree tables.
- * Example: poseFromEulers({ LeftArm: [0, 0, -75], RightArm: [0, 0, 75] }, [0, -0.05, 0])
+ * Example: poseFromEulers({ LeftArm: [0, 0, -75], RightArm: [0, 0, 75] }, [0, -0.05, 0], 0.5)
  */
-export function poseFromEulers(eulerDegMap = {}, hipsOffset = [0, 0, 0]) {
+export function poseFromEulers(eulerDegMap = {}, hipsOffset = [0, 0, 0], mouthOpen = 0) {
   const pose = createEmptyPose();
   pose.hipsOffset = [...hipsOffset];
+  pose.mouthOpen = THREE.MathUtils.clamp(mouthOpen || 0, 0, 1);
   const e = new THREE.Euler(0, 0, 0, 'XYZ');
   const q = new THREE.Quaternion();
   for (const [boneId, degs] of Object.entries(eulerDegMap)) {
@@ -231,6 +234,7 @@ export function mirrorPose(pose) {
   const src = clonePose(pose);
   const dst = createEmptyPose();
   dst.hipsOffset = [-src.hipsOffset[0], src.hipsOffset[1], src.hipsOffset[2]];
+  dst.mouthOpen = src.mouthOpen;
 
   for (const id of ALL_CANONICAL_BONES) {
     const opposite = getMirroredBoneName(id);
@@ -327,5 +331,6 @@ export function blendPoses(poseA, poseB, t) {
     THREE.MathUtils.lerp(ha[1], hb[1], t),
     THREE.MathUtils.lerp(ha[2], hb[2], t),
   ];
+  out.mouthOpen = THREE.MathUtils.lerp(poseA.mouthOpen || 0, poseB.mouthOpen || 0, t);
   return out;
 }

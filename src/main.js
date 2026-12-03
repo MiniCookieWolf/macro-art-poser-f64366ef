@@ -284,6 +284,12 @@ class MacroArtPoserApp {
       html += btn('poses', ICONS.poses, 'Poses', 'Poses, Custom Library & Animations');
       html += btn('macroPoses', ICONS.giant, 'Macro', 'Macro Poses Library (Giants & Kaiju)');
       html += btn('hands', ICONS.hand, 'Hands', 'Pre-Made Left/Right Hand Poses');
+      if (item.rigAdapter?.supportsMouth) {
+        const pct = Math.round((item.rigAdapter.mouthOpen || 0) * 100);
+        html += btn('mouth', ICONS.mouth, pct > 0 ? `Mouth ${pct}%` : 'Mouth', `Open / Close Mouth (${item.rigAdapter.mouthSupportLabel})`, {
+          active: this.modals.activeDrawer === 'mouth' || pct > 0,
+        });
+      }
       html += '<div class="toolbar-divider"></div>';
       html += btn('move', ICONS.move, 'Move', 'Move Model (G)', { active: mode === 'translate' && !this.engine.selectedJoint && !this.engine.selectedIK });
       html += btn('rotate', ICONS.rotate, 'Rotate', 'Rotate Whole Model (R)', { active: mode === 'rotate' && !this.engine.selectedJoint });
@@ -353,6 +359,7 @@ class MacroArtPoserApp {
       case 'macroPoses': this.modals.openDrawer('macroPoses'); break;
       case 'savePoseLib': this.modals.openDrawer('poses', { tab: 'custom', force: true }); break;
       case 'hands': this.modals.openDrawer('hands'); break;
+      case 'mouth': this.modals.openDrawer('mouth'); break;
       case 'move': this.engine.setTransformMode('translate'); break;
       case 'rotate': this.engine.setTransformMode('rotate'); break;
       case 'scale': this.engine.setTransformMode('scale'); break;

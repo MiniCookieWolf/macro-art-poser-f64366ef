@@ -75,9 +75,11 @@ export class StudioModals {
     // UI state per drawer
     this.modelsTab = 'builtin';
     this.modelsSwapMode = false;
+    this.openModelFilter = 'All';
     this.posesTab = 'builtin';
     this.poseCategory = 'All';
     this.poseSearch = '';
+    this.poseRefModel = 'current';
     this.customSearch = '';
     this.macroPoseCategory = 'All';
     this.macroPoseSearch = '';
@@ -85,6 +87,8 @@ export class StudioModals {
     this.scenesTab = 'macro';
     this.sceneCategory = 'All';
     this.sceneSearch = '';
+    this.refGiantModel = 'default';
+    this.refTinyModel = 'default';
     this.handSide = 'Left';
     this.sceneReplace = true;
     this.sceneAddAsGroup = true;
@@ -190,6 +194,62 @@ export class StudioModals {
   }
 
   // =========================================================================
+  // Shared Reference Character Model Picker Helpers
+  // =========================================================================
+
+  _renderModelSelectOptions(defaultValue, defaultLabel, selectedValue) {
+    const sel = selectedValue || defaultValue;
+    const builtInOpts = PROCEDURAL_MODEL_PRESETS.map(
+      (p) => `<option value="${escapeHtml(p.id)}" ${sel === p.id ? 'selected' : ''}>${escapeHtml(p.name)}${p.category === 'Furry / Anthro' ? ' [Furry]' : ''}</option>`
+    ).join('');
+    const openOpts = OPEN_LICENSE_MODELS.map((m) => {
+      const val = `open:${m.id}`;
+      const tag = m.category === 'Furry / Anthro' ? ' [CC0 Furry]' : m.supportsMouth ? ' [Mouth Rig]' : '';
+      return `<option value="${escapeHtml(val)}" ${sel === val ? 'selected' : ''}>${escapeHtml(m.name)}${tag}</option>`;
+    }).join('');
+    return `
+      <option value="${escapeHtml(defaultValue)}" ${sel === defaultValue ? 'selected' : ''}>${escapeHtml(defaultLabel)}</option>
+      <optgroup label="Built-in Models (Instant • Hinged Jaw)">${builtInOpts}</optgroup>
+      <optgroup label="Free CC0 / MIT External Models (GLB / VRM)">${openOpts}</optgroup>
+    `;
+  }
+
+  async _createAdapterForModelKey(modelKey, fallbackPreset = 'mannequin') {
+    if (!modelKey || modelKey === 'default' || modelKey === 'current') {
+      return buildProceduralModel(fallbackPreset);
+    }
+    if (modelKey.startsWith('open:')) {
+      const openId = modelKey.slice(5);
+      const meta = OPEN_LICENSE_MODELS.find((m) => m.id === openId);
+      if (meta) {
+        try {
+          this.app.toast(`Loading ${meta.name} (${meta.license})...`, 'info');
+          return await loadExternalRiggedModelFromUrl(meta.url, meta.name, meta);
+        } catch (err) {
+          console.warn('External model load failed, falling back to procedural preset:', err);
+          this.app.toast(`Could not load ${meta.name}; using built-in model instead.`, 'warn');
+        }
+      }
+      return buildProceduralModel(fallbackPreset);
+    }
+    return buildProceduralModel(modelKey);
+  }
+
+  async _ensurePoseReferenceModel() {
+    let model = this._ensureModelSelected();
+    if (!model) return null;
+    if (!this.poseRefModel || this.poseRefModel === 'current') return model;
+
+    const targetId = this.poseRefModel.startsWith('open:') ? this.poseRefModel.slice(5) : this.poseRefModel;
+    if (model.presetId === targetId) return model;
+
+    const adapter = await this._createAdapterForModelKey(this.poseRefModel, model.presetId || 'mannequin');
+    this.engine.swapSelectedModel(adapter);
+    this.app.toast(`Reference model switched to ${adapter.modelName}`, 'info');
+    return this.engine.getSelectedItem();
+  }
+
+  // =========================================================================
   // Drawer Rendering Router
   // =========================================================================
 
@@ -200,6 +260,7 @@ export class StudioModals {
       case 'macroPoses': this._renderMacroPosesDrawer(); break;
       case 'macroLens': this._renderMacroLensDrawer(); break;
       case 'hands': this._renderHandsDrawer(); break;
+      case 'mouth': this._renderMouthDrawer(); break;
       case 'props': this._renderPropsDrawer(); break;
       case 'scenes': this._renderScenesDrawer(); break;
       case 'camera': this._renderCameraDrawer(); break;
@@ -310,8 +371,8 @@ export class StudioModals {
         ` : ''}
 
         <div class="tabs-row">
-          <button class="tab-btn ${this.modelsTab === 'builtin' ? 'active' : ''}" data-mtab="builtin">Built-in (6)</button>
-          <button class="tab-btn ${this.modelsTab === 'open' ? 'active' : ''}" data-mtab="open">Free CC0/MIT GLB</button>
+          <button class="tab-btn ${this.modelsTab === 'builtin' ? 'active' : ''}" data-mtab="builtin">Built-in (${PROCEDURAL_MODEL_PRESETS.length})</button>
+          <button class="tab-btn ${this.modelsTab === 'open' ? 'active' : ''}" data-mtab="open">Free CC0/MIT (${OPEN_LICENSE_MODELS.length})</button>
           <button class="tab-btn ${this.modelsTab === 'import' ? 'active' : ''}" data-mtab="import">Import / Search</button>
         </div>
 
@@ -335,14 +396,17 @@ export class StudioModals {
 
     if (this.modelsTab === 'builtin') {
       content.innerHTML = `
+        <div class="status-box" style="margin-bottom:8px;">
+          All <strong>${PROCEDURAL_MODEL_PRESETS.length} built-in models</strong> include full body + finger articulation AND a <strong>hinged Jaw rig</strong> for the Mouth Open/Close slider!
+        </div>
         <div class="card-grid-2">
           ${PROCEDURAL_MODEL_PRESETS.map((p) => `
             <button class="asset-card" data-proc-model="${p.id}">
               <div class="asset-card-title">${escapeHtml(p.name)}</div>
               <div style="font-size:11px;color:var(--text-secondary);line-height:1.35;">${escapeHtml(p.description)}</div>
               <div class="asset-card-meta">
-                <span>${p.category}</span>
-                <span class="license-tag">${p.license}</span>
+                <span class="license-tag" style="${p.category === 'Furry / Anthro' ? 'background:var(--accent-soft);color:var(--accent);' : ''}">${escapeHtml(p.category)}</span>
+                <span class="license-tag">Jaw Rig</span>
               </div>
             </button>
           `).join('')}
@@ -362,23 +426,41 @@ export class StudioModals {
         });
       });
     } else if (this.modelsTab === 'open') {
+      const filters = ['All', 'Furry / Anthro', 'Mouth Rig', 'Humanoid GLB'];
+      const filteredOpen = OPEN_LICENSE_MODELS.filter((m) => {
+        if (this.openModelFilter === 'All') return true;
+        if (this.openModelFilter === 'Furry / Anthro') return m.category === 'Furry / Anthro';
+        if (this.openModelFilter === 'Mouth Rig') return Boolean(m.supportsMouth);
+        return m.category !== 'Furry / Anthro';
+      });
       content.innerHTML = `
         <div class="status-box" style="margin-bottom:8px;">
-          One-click <strong>free open-license rigged GLB models</strong> loaded from public CDNs and auto-mapped onto MacroArtPoser's flexible humanoid rig.
+          One-click <strong>free CC0 / MIT rigged GLB & VRM avatars</strong> (including furry/anthro & mouth-morph rigs) auto-mapped onto MacroArtPoser's unified skeleton!
+        </div>
+        <div class="pill-filters" style="margin-bottom:8px;">
+          ${filters.map((f) => `
+            <button class="filter-pill ${this.openModelFilter === f ? 'active' : ''}" data-open-filter="${escapeHtml(f)}">${escapeHtml(f)}</button>
+          `).join('')}
         </div>
         <div class="card-grid-2">
-          ${OPEN_LICENSE_MODELS.map((m) => `
+          ${filteredOpen.map((m) => `
             <button class="asset-card" data-open-model="${m.id}">
               <div class="asset-card-title">${escapeHtml(m.name)}</div>
               <div style="font-size:11px;color:var(--text-secondary);line-height:1.35;">${escapeHtml(m.description)}</div>
               <div class="asset-card-meta">
-                <span>${escapeHtml(m.author)}</span>
-                <span class="license-tag">${escapeHtml(m.license)}</span>
+                <span>${escapeHtml(m.category === 'Furry / Anthro' ? 'Furry / Anthro' : m.author)}</span>
+                <span class="license-tag" style="${m.supportsMouth ? 'background:var(--info-soft);color:var(--info);' : ''}">${m.supportsMouth ? `${escapeHtml(m.license)} • Mouth` : escapeHtml(m.license)}</span>
               </div>
             </button>
           `).join('')}
         </div>
       `;
+      content.querySelectorAll('[data-open-filter]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.openModelFilter = btn.dataset.openFilter;
+          this._renderModelsDrawer();
+        });
+      });
       content.querySelectorAll('[data-open-model]').forEach((btn) => {
         btn.addEventListener('click', async () => {
           const m = OPEN_LICENSE_MODELS.find((x) => x.id === btn.dataset.openModel);
@@ -387,12 +469,13 @@ export class StudioModals {
           try {
             const adapter = await loadExternalRiggedModelFromUrl(m.url, m.name, m);
             const sum = getRigMappingSummary(adapter);
+            const mouthMsg = sum.supportsMouth ? ` + ${sum.mouthSupportLabel}` : '';
             if (this.modelsSwapMode && canSwap) {
               this.engine.swapSelectedModel(adapter);
-              this.app.toast(`Swapped to ${m.name} — auto-mapped ${sum.mappedCore}/${sum.totalCore} core bones!`, 'success');
+              this.app.toast(`Swapped to ${m.name} (${sum.mappedCore}/${sum.totalCore} bones${mouthMsg})!`, 'success');
             } else {
               this.engine.addExternalModelAdapter(adapter);
-              this.app.toast(`Loaded ${m.name} — auto-mapped ${sum.mappedCore}/${sum.totalCore} core bones!`, 'success');
+              this.app.toast(`Loaded ${m.name} (${sum.mappedCore}/${sum.totalCore} bones${mouthMsg})!`, 'success');
             }
           } catch (err) {
             console.error(err);
@@ -478,6 +561,16 @@ export class StudioModals {
     this.drawerHost.innerHTML = `
       ${this._drawerHeader('Poses, Custom Library & Animations', ICONS.poses)}
       <div class="drawer-body">
+        <div class="field-row" style="padding:8px 10px;border-radius:var(--radius-sm);background:var(--surface-elevated);border:1px solid var(--border-subtle);">
+          <div class="field-header">
+            <span style="font-size:11.5px;font-weight:600;">Reference Character Model</span>
+            <span style="font-size:10.5px;color:var(--text-muted);">Swaps figure & keeps pose</span>
+          </div>
+          <select class="select-input" id="sel-pose-ref-model">
+            ${this._renderModelSelectOptions('current', 'Current Selected Model', this.poseRefModel)}
+          </select>
+        </div>
+
         <div class="tabs-row">
           <button class="tab-btn ${this.posesTab === 'builtin' ? 'active' : ''}" data-ptab="builtin">Presets (${BUILTIN_POSES.length})</button>
           <button class="tab-btn ${this.posesTab === 'custom' ? 'active' : ''}" data-ptab="custom">My Library (${customPoses.length})</button>
@@ -488,6 +581,12 @@ export class StudioModals {
     `;
 
     this._bindCloseDrawer();
+    this.drawerHost.querySelector('#sel-pose-ref-model')?.addEventListener('change', async (e) => {
+      this.poseRefModel = e.target.value;
+      if (this.poseRefModel !== 'current') {
+        await this._ensurePoseReferenceModel();
+      }
+    });
     this.drawerHost.querySelectorAll('[data-ptab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.posesTab = btn.dataset.ptab;
@@ -541,10 +640,10 @@ export class StudioModals {
       });
 
       body.querySelectorAll('[data-apply-pose]').forEach((btn) => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', async () => {
           const p = BUILTIN_POSES.find((x) => x.id === btn.dataset.applyPose);
           if (!p) return;
-          this._ensureModelSelected();
+          await this._ensurePoseReferenceModel();
           this.engine.applyPose(p.pose);
           this.app.toast(`Applied pose: ${p.name}`, 'success');
         });
@@ -773,6 +872,98 @@ export class StudioModals {
   }
 
   // -------------------------------------------------------------------------
+  // 3B. MOUTH / JAW OPEN-CLOSE DRAWER (Jaw Rig + Morph Targets)
+  // -------------------------------------------------------------------------
+  _renderMouthDrawer() {
+    const sel = this.engine.getSelectedItem();
+    const isModel = sel?.type === 'model';
+    const adapter = isModel ? sel.rigAdapter : null;
+    const supportsMouth = Boolean(adapter?.supportsMouth);
+    const val = supportsMouth ? adapter.mouthOpen || 0 : 0;
+    const pct = Math.round(val * 100);
+
+    this.drawerHost.innerHTML = `
+      ${this._drawerHeader('Mouth & Jaw Control', ICONS.mouth)}
+      <div class="drawer-body">
+        ${!isModel ? `
+          <div class="status-box">
+            Select a 3D character model first to adjust its mouth or jaw rig.
+          </div>
+        ` : !supportsMouth ? `
+          <div class="status-box">
+            <strong>${escapeHtml(sel.name)}</strong> does not include a skeletal Jaw bone or mouth-open morph targets.<br/><br/>
+            Swap to any <strong>Built-in Model</strong> (including Anthro Wolf, Fox, Dragon), <strong>Teddy Bear (CC0 Furry)</strong>, <strong>ReadyPlayerMe</strong>, or <strong>VRM Anime</strong> to use the Mouth slider!
+          </div>
+          <button class="btn-primary" id="btn-mouth-swap-wolf">${ICONS.swap} Swap to Anthro Wolf (Hinged Jaw)</button>
+        ` : `
+          <div class="row-between" style="padding:8px 10px;border-radius:var(--radius-sm);background:var(--surface-elevated);border:1px solid var(--border-subtle);">
+            <div>
+              <strong style="font-size:12px;">${escapeHtml(sel.name)}</strong>
+              <div style="font-size:10.5px;color:var(--text-muted);">Detected: ${escapeHtml(adapter.mouthSupportLabel)}</div>
+            </div>
+            <span class="license-tag" style="background:var(--accent-soft);color:var(--accent);" id="mouth-pct-badge">${pct}%</span>
+          </div>
+
+          <div class="field-row">
+            <div class="field-header">
+              <span>Mouth Open / Close</span>
+              <span class="field-value" id="mouth-slider-val">${pct}%</span>
+            </div>
+            <input type="range" class="studio-slider" id="mouth-open-slider" min="0" max="1" step="0.01" value="${val.toFixed(2)}" />
+            <div class="row-between" style="font-size:10.5px;color:var(--text-muted);">
+              <span>Closed</span>
+              <span>Half</span>
+              <span>Wide Open</span>
+            </div>
+          </div>
+
+          <div class="section-label">Quick Expressions</div>
+          <div class="pill-filters">
+            <button class="filter-pill ${pct === 0 ? 'active' : ''}" data-mouth-preset="0">Closed (0%)</button>
+            <button class="filter-pill ${pct >= 20 && pct <= 30 ? 'active' : ''}" data-mouth-preset="0.25">Parted (25%)</button>
+            <button class="filter-pill ${pct >= 45 && pct <= 55 ? 'active' : ''}" data-mouth-preset="0.5">Talking (50%)</button>
+            <button class="filter-pill ${pct >= 80 && pct <= 90 ? 'active' : ''}" data-mouth-preset="0.85">Wide / Yawn (85%)</button>
+            <button class="filter-pill ${pct >= 96 ? 'active' : ''}" data-mouth-preset="1.0">Max Roar (100%)</button>
+          </div>
+        `}
+      </div>
+    `;
+
+    this._bindCloseDrawer();
+
+    this.drawerHost.querySelector('#btn-mouth-swap-wolf')?.addEventListener('click', () => {
+      const wolfAdapter = buildProceduralModel('anthro_wolf');
+      this.engine.swapSelectedModel(wolfAdapter);
+      this.app.toast('Swapped to Anthro Wolf (Hinged Jaw ready!)', 'success');
+      this._renderMouthDrawer();
+    });
+
+    const slider = this.drawerHost.querySelector('#mouth-open-slider');
+    const valEl = this.drawerHost.querySelector('#mouth-slider-val');
+    const badgeEl = this.drawerHost.querySelector('#mouth-pct-badge');
+
+    slider?.addEventListener('input', (e) => {
+      const next = Number(e.target.value);
+      this.engine.setModelMouthOpen(sel.id, next, false);
+      const p = Math.round(next * 100);
+      if (valEl) valEl.textContent = `${p}%`;
+      if (badgeEl) badgeEl.textContent = `${p}%`;
+    });
+
+    slider?.addEventListener('change', (e) => {
+      this.engine.setModelMouthOpen(sel.id, Number(e.target.value), true);
+    });
+
+    this.drawerHost.querySelectorAll('[data-mouth-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const next = Number(btn.dataset.mouthPreset);
+        this.engine.setModelMouthOpen(sel.id, next, true);
+        this._renderMouthDrawer();
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
   // 4. PROPS DRAWER
   // -------------------------------------------------------------------------
   _renderPropsDrawer() {
@@ -822,6 +1013,16 @@ export class StudioModals {
     this.drawerHost.innerHTML = `
       ${this._drawerHeader(`Macro Poses Library (${MACRO_POSES.length})`, ICONS.giant)}
       <div class="drawer-body">
+        <div class="field-row" style="padding:8px 10px;border-radius:var(--radius-sm);background:var(--surface-elevated);border:1px solid var(--border-subtle);">
+          <div class="field-header">
+            <span style="font-size:11.5px;font-weight:600;">Reference Character Model</span>
+            <span style="font-size:10.5px;color:var(--text-muted);">Swaps giant & keeps pose</span>
+          </div>
+          <select class="select-input" id="sel-macro-pose-ref-model">
+            ${this._renderModelSelectOptions('current', 'Current Selected Model', this.poseRefModel)}
+          </select>
+        </div>
+
         <label class="switch-row" style="padding:2px 0;">
           <div>
             <strong>Auto-Snap Tiny POV Camera & Macro Blur</strong>
@@ -830,7 +1031,7 @@ export class StudioModals {
           <input type="checkbox" class="switch-input" id="chk-macro-snap" ${this.macroAutoSnapCamera ? 'checked' : ''} />
         </label>
 
-        <input class="search-input" id="macro-pose-search" placeholder="Search giant poses (pickup, step, godzilla, sleeping, couch, palm...)" value="${escapeHtml(this.macroPoseSearch)}" />
+        <input class="search-input" id="macro-pose-search" placeholder="Search giant poses (pickup, step, godzilla, sleeping, couch, yawn...)" value="${escapeHtml(this.macroPoseSearch)}" />
 
         <div class="pill-filters">
           ${MACRO_POSE_CATEGORIES.map((c) => `
@@ -854,6 +1055,12 @@ export class StudioModals {
     `;
 
     this._bindCloseDrawer();
+    this.drawerHost.querySelector('#sel-macro-pose-ref-model')?.addEventListener('change', async (e) => {
+      this.poseRefModel = e.target.value;
+      if (this.poseRefModel !== 'current') {
+        await this._ensurePoseReferenceModel();
+      }
+    });
     this.drawerHost.querySelector('#chk-macro-snap').addEventListener('change', (e) => {
       this.macroAutoSnapCamera = e.target.checked;
     });
@@ -871,10 +1078,10 @@ export class StudioModals {
       });
     });
     this.drawerHost.querySelectorAll('[data-apply-macro]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const p = MACRO_POSES.find((x) => x.id === btn.dataset.applyMacro);
         if (!p) return;
-        this._ensureModelSelected();
+        await this._ensurePoseReferenceModel();
         this.engine.applyPose(p.pose);
         if (this.macroAutoSnapCamera && p.recommendedCamera) {
           const rc = p.recommendedCamera;
@@ -1184,34 +1391,60 @@ export class StudioModals {
   // -------------------------------------------------------------------------
   // 5C. PREMADE MACRO SCENES & STANDARD SCENES DRAWER
   // -------------------------------------------------------------------------
-  loadPremadeScene(sc, { replace = true, addAsGroup = true } = {}) {
+  async loadPremadeScene(sc, { replace = true, addAsGroup = true, giantModel = null, tinyModel = null } = {}) {
     if (!sc) return;
     const prevRestoring = this.engine._isRestoringHistory;
     this.engine._isRestoringHistory = true;
 
-    if (replace) {
-      if (this.app.practice.active) this.app.stopGesturePractice();
-      this.engine.clearSceneItems({ resetLight: true });
-      this.engine.activePremadeSceneId = sc.id;
-    }
+    const chosenGiant = giantModel ?? this.refGiantModel ?? 'default';
+    const chosenTiny = tinyModel ?? this.refTinyModel ?? 'default';
 
-    const created = sc.build(this.engine);
-    if (!replace && addAsGroup) {
-      const grp = this.engine.createGroup(sc.name);
-      created.forEach((it) => this.engine.assignItemToGroup(it.id, grp.id));
-    }
-    if (replace && sc.camera) {
-      this.engine.applyMacroCameraPreset({
-        pos: sc.camera.pos,
-        target: sc.camera.target,
-        fov: sc.camera.fov,
-        ...(sc.optics || {}),
+    const spawnModel = async (role, fallbackPreset, spawnArgs = {}) => {
+      const key = role === 'tiny' ? chosenTiny : chosenGiant;
+      if (!key || key === 'default') {
+        return this.engine.addProceduralModel(fallbackPreset, spawnArgs);
+      }
+      if (key.startsWith('open:')) {
+        const adapter = await this._createAdapterForModelKey(key, fallbackPreset);
+        if (adapter.isProcedural) {
+          return this.engine.addProceduralModel(adapter.presetId || fallbackPreset, spawnArgs);
+        }
+        return this.engine.addExternalModelAdapter(adapter, spawnArgs);
+      }
+      return this.engine.addProceduralModel(key, spawnArgs);
+    };
+
+    try {
+      if (replace) {
+        if (this.app.practice.active) this.app.stopGesturePractice();
+        this.engine.clearSceneItems({ resetLight: true });
+        this.engine.activePremadeSceneId = sc.id;
+      }
+
+      const created = await sc.build(this.engine, {
+        giantModel: chosenGiant,
+        tinyModel: chosenTiny,
+        spawnModel,
       });
-    } else if (replace) {
-      this.engine.resetCamera();
+
+      if (!replace && addAsGroup && Array.isArray(created)) {
+        const grp = this.engine.createGroup(sc.name);
+        created.forEach((it) => it && this.engine.assignItemToGroup(it.id, grp.id));
+      }
+      if (replace && sc.camera) {
+        this.engine.applyMacroCameraPreset({
+          pos: sc.camera.pos,
+          target: sc.camera.target,
+          fov: sc.camera.fov,
+          ...(sc.optics || {}),
+        });
+      } else if (replace) {
+        this.engine.resetCamera();
+      }
+    } finally {
+      this.engine._isRestoringHistory = prevRestoring;
     }
 
-    this.engine._isRestoringHistory = prevRestoring;
     this.engine.pushHistory(`Load Scene: ${sc.name}`);
     this.engine._notify();
   }
@@ -1243,13 +1476,34 @@ export class StudioModals {
           ${activeScene ? `<button class="btn-secondary" id="btn-scenes-reload-active" style="flex:1;">${ICONS.scenes} Reset "${escapeHtml(activeScene.name)}"</button>` : `<button class="btn-danger" id="btn-scenes-clear-empty">${ICONS.trash} Clear Stage</button>`}
         </div>
 
+        <div class="field-row" style="padding:8px 10px;border-radius:var(--radius-sm);background:var(--surface-elevated);border:1px solid var(--border-subtle);gap:8px;">
+          <div class="field-header">
+            <span style="font-size:11.5px;font-weight:600;">Reference Character Models</span>
+            <span style="font-size:10.5px;color:var(--text-muted);">Applies to premade scenes</span>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+            <label style="display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--text-secondary);">
+              <span>Giant / Main Model</span>
+              <select class="select-input" id="sel-scene-giant-model">
+                ${this._renderModelSelectOptions('default', 'Scene Default', this.refGiantModel)}
+              </select>
+            </label>
+            <label style="display:flex;flex-direction:column;gap:3px;font-size:10.5px;color:var(--text-secondary);">
+              <span>Tiny / Micro Model</span>
+              <select class="select-input" id="sel-scene-tiny-model">
+                ${this._renderModelSelectOptions('default', 'Scene Default', this.refTinyModel)}
+              </select>
+            </label>
+          </div>
+        </div>
+
         <div class="tabs-row">
           <button class="tab-btn ${this.scenesTab === 'macro' ? 'active' : ''}" data-stab="macro">Macro & Micro (${PREMADE_MACRO_SCENES.length})</button>
           <button class="tab-btn ${this.scenesTab === 'standard' ? 'active' : ''}" data-stab="standard">Studio (${PREMADE_STANDARD_SCENES.length})</button>
         </div>
 
         ${this.scenesTab === 'macro' ? `
-          <input class="search-input" id="scene-search" placeholder="Search scenes (borrower, palm, shoulder, donut, phone, jar, gulliver, kaiju...)" value="${escapeHtml(this.sceneSearch)}" />
+          <input class="search-input" id="scene-search" placeholder="Search scenes (explore, play, yawn, furry, boop, knee, palm, kaiju...)" value="${escapeHtml(this.sceneSearch)}" />
           <div class="pill-filters">
             ${MACRO_SCENE_CATEGORIES.map((c) => `
               <button class="filter-pill ${this.sceneCategory === c ? 'active' : ''}" data-scat="${escapeHtml(c)}">${escapeHtml(c)}</button>
@@ -1294,13 +1548,27 @@ export class StudioModals {
       </div>
     `;
     this._bindCloseDrawer();
+    this.drawerHost.querySelector('#sel-scene-giant-model')?.addEventListener('change', async (e) => {
+      this.refGiantModel = e.target.value;
+      if (activeScene) {
+        await this.loadPremadeScene(activeScene, { replace: true, addAsGroup: false });
+        this.app.toast(`Updated Giant model in "${activeScene.name}"`, 'success');
+      }
+    });
+    this.drawerHost.querySelector('#sel-scene-tiny-model')?.addEventListener('change', async (e) => {
+      this.refTinyModel = e.target.value;
+      if (activeScene) {
+        await this.loadPremadeScene(activeScene, { replace: true, addAsGroup: false });
+        this.app.toast(`Updated Tiny model in "${activeScene.name}"`, 'success');
+      }
+    });
     this.drawerHost.querySelector('#btn-scenes-reset-default')?.addEventListener('click', () => {
       this.app.resetSceneToDefault({ empty: false });
       this._renderScenesDrawer();
     });
-    this.drawerHost.querySelector('#btn-scenes-reload-active')?.addEventListener('click', () => {
+    this.drawerHost.querySelector('#btn-scenes-reload-active')?.addEventListener('click', async () => {
       if (!activeScene) return;
-      this.loadPremadeScene(activeScene, { replace: true, addAsGroup: false });
+      await this.loadPremadeScene(activeScene, { replace: true, addAsGroup: false });
       this.app.toast(`Reset scene: ${activeScene.name}`, 'success');
       this._renderScenesDrawer();
     });
@@ -1335,10 +1603,10 @@ export class StudioModals {
       this.sceneAddAsGroup = e.target.checked;
     });
     this.drawerHost.querySelectorAll('[data-load-scene]').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const sc = allScenes.find((x) => x.id === btn.dataset.loadScene);
         if (!sc) return;
-        this.loadPremadeScene(sc, {
+        await this.loadPremadeScene(sc, {
           replace: this.sceneReplace,
           addAsGroup: this.sceneAddAsGroup,
         });
@@ -1776,9 +2044,9 @@ export class StudioModals {
       this.closeDrawer();
     });
 
-    this.drawerHost.querySelector('#btn-reset-active-premade')?.addEventListener('click', () => {
+    this.drawerHost.querySelector('#btn-reset-active-premade')?.addEventListener('click', async () => {
       if (!activeScene) return;
-      this.loadPremadeScene(activeScene, { replace: true, addAsGroup: false });
+      await this.loadPremadeScene(activeScene, { replace: true, addAsGroup: false });
       this.app.toast(`Reset "${activeScene.name}" to initial state`, 'success');
       this.closeDrawer();
     });
