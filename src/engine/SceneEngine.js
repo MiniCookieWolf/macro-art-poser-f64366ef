@@ -50,7 +50,7 @@ export class SceneEngine {
 
     // Settings
     this.settings = {
-      theme: 'dark',
+      theme: 'light',
       showGrid: true,
       showFloor: true,
       shadows: true,
@@ -151,7 +151,7 @@ export class SceneEngine {
     this.renderer.toneMappingExposure = 1.06;
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x171a20);
+    this.scene.background = new THREE.Color(this.settings.theme === 'light' ? 0xe5e8ee : 0x171a20);
     this.scene.add(this._ikProxy);
 
     this.camera = new THREE.PerspectiveCamera(
@@ -260,19 +260,42 @@ export class SceneEngine {
   }
 
   _initEnvironment() {
-    this.gridHelper = new THREE.GridHelper(16, 32, 0x3b4455, 0x252b36);
-    this.gridHelper.position.y = 0.001;
-    this.scene.add(this.gridHelper);
-
     const floorGeo = new THREE.PlaneGeometry(24, 24);
-    const floorMat = new THREE.ShadowMaterial({ opacity: 0.34 });
+    const floorMat = new THREE.ShadowMaterial({
+      opacity: this.settings.theme === 'light' ? 0.24 : 0.34,
+    });
     this.floorMesh = new THREE.Mesh(floorGeo, floorMat);
     this.floorMesh.rotation.x = -Math.PI / 2;
     this.floorMesh.receiveShadow = true;
     this.scene.add(this.floorMesh);
 
+    this._rebuildGridForTheme();
+
     this.silhouetteMat = new THREE.MeshBasicMaterial({ color: 0x0b0d11 });
     this.depthPreviewMat = createLinearDepthMaterial(this.settings.depthNear, this.settings.depthFar);
+  }
+
+  _rebuildGridForTheme() {
+    if (this.gridHelper) {
+      this.scene.remove(this.gridHelper);
+      this.gridHelper.geometry?.dispose();
+      const mats = Array.isArray(this.gridHelper.material)
+        ? this.gridHelper.material
+        : [this.gridHelper.material];
+      mats.forEach((m) => m?.dispose());
+    }
+    const isLight = this.settings.theme === 'light';
+    this.gridHelper = isLight
+      ? new THREE.GridHelper(16, 32, 0x94a3b8, 0xcbd5e1)
+      : new THREE.GridHelper(16, 32, 0x3b4455, 0x252b36);
+    this.gridHelper.position.y = 0.001;
+    this.gridHelper.visible = this.settings.showGrid && !this.settings.silhouetteMode;
+    this.scene.add(this.gridHelper);
+
+    if (this.floorMesh?.material) {
+      this.floorMesh.material.opacity = isLight ? 0.24 : 0.34;
+    }
+    this._gridTheme = this.settings.theme;
   }
 
   _getDefaultStudioCamera() {
@@ -1686,6 +1709,10 @@ export class SceneEngine {
 
     // Apply visual updates
     document.documentElement.setAttribute('data-theme', this.settings.theme);
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme) {
+      metaTheme.setAttribute('content', this.settings.theme === 'light' ? '#e5e8ee' : '#171a20');
+    }
     const bgHex = this.settings.silhouetteMode
       ? 0xe2e8f0
       : this.settings.theme === 'light'
@@ -1693,6 +1720,9 @@ export class SceneEngine {
         : 0x171a20;
     this.scene.background = new THREE.Color(bgHex);
 
+    if (this._gridTheme !== this.settings.theme) {
+      this._rebuildGridForTheme();
+    }
     this.gridHelper.visible = this.settings.showGrid && !this.settings.silhouetteMode;
     this.floorMesh.visible = this.settings.showFloor && !this.settings.silhouetteMode;
     this.renderer.shadowMap.enabled = this.settings.shadows;

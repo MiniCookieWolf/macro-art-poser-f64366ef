@@ -26,6 +26,7 @@ export const MACRO_SCENE_CATEGORIES = [
   'All',
   'Exploring Macros',
   'Playing with Tinies',
+  'Hungry Giant',
   'Gentle & Companion',
   'Micro Adventures',
   'Resting & Slice-of-Life',
@@ -51,6 +52,7 @@ async function spawnGiantFigure(
     rotationY = 0,
     scale = 1,
     pose = null,
+    mouthOpen = null,
     color = null,
     select = true,
   } = {}
@@ -77,6 +79,15 @@ async function spawnGiantFigure(
   if (rotationY) giant.object3D.rotation.y = rotationY;
   if (color && shouldApplyColorTint(giant, opts.giantModel)) {
     engine.setItemColor(giant.id, color);
+  }
+  const targetMouth =
+    typeof mouthOpen === 'number'
+      ? mouthOpen
+      : typeof pose?.mouthOpen === 'number'
+        ? pose.mouthOpen
+        : null;
+  if (typeof targetMouth === 'number') {
+    engine.setModelMouthOpen(giant.id, targetMouth, false);
   }
   return giant;
 }
@@ -131,6 +142,35 @@ function getBoneWorldPos(modelItem, boneId, offset = [0, 0, 0]) {
     wp.copy(modelItem.object3D.position);
   }
   return [wp.x + offset[0], wp.y + offset[1], wp.z + offset[2]];
+}
+
+function getJawMouthAnchor(modelItem, forwardDist = 0.14, upOffset = 0.01, sideOffset = 0) {
+  modelItem.object3D.updateMatrixWorld(true);
+  const head = modelItem.rigAdapter?.boneMap?.Head || modelItem.rigAdapter?.boneMap?.Neck;
+  const jaw = modelItem.rigAdapter?.boneMap?.Jaw;
+  const origin = new THREE.Vector3();
+  if (jaw) {
+    jaw.getWorldPosition(origin);
+  } else if (head) {
+    head.getWorldPosition(origin);
+    origin.y += 0.03;
+  } else {
+    origin.copy(modelItem.object3D.position);
+    origin.y += 1.5;
+  }
+  const quat = new THREE.Quaternion();
+  if (head) {
+    head.getWorldQuaternion(quat);
+  } else {
+    modelItem.object3D.getWorldQuaternion(quat);
+  }
+  const fwd = new THREE.Vector3(0, 0, 1).applyQuaternion(quat).normalize();
+  const up = new THREE.Vector3(0, 1, 0).applyQuaternion(quat).normalize();
+  const right = new THREE.Vector3(1, 0, 0).applyQuaternion(quat).normalize();
+  origin.addScaledVector(fwd, forwardDist);
+  origin.addScaledVector(up, upOffset);
+  origin.addScaledVector(right, sideOffset);
+  return [origin.x, origin.y, origin.z];
 }
 
 export const PREMADE_MACRO_SCENES = [
@@ -491,6 +531,266 @@ export const PREMADE_MACRO_SCENES = [
         scale: 0.095,
         poseId: 'pose_hands_on_hips',
         color: '#f59e0b',
+      });
+      return [giant, tiny];
+    },
+  },
+
+  // =========================================================================
+  // HUNGRY GIANT (Giant Trying to Eat / Chomp / Spoon-Feed Tiny)
+  // =========================================================================
+  {
+    id: 'macro_scene_dangle_over_mouth',
+    name: 'Dangled Above the Giant\'s Open Mouth',
+    theme: 'Hungry Giant',
+    tags: ['eat', 'hungry', 'mouth', 'dangle', 'pinch', 'maw', 'bite', 'chomp', 'macro', 'tiny'],
+    scaleBadge: '1:22 Bite Threat',
+    desc: 'Giant tilts their head back with jaws opened wide and holds a kicking tiny right above their awaiting mouth.',
+    camera: { pos: [0.56, 1.84, 0.68], target: [0.0, 1.6, -0.02], fov: 56 },
+    optics: { focusDistance: 0.78, focusRange: 0.65, macroBlur: 0.28, fisheyeStrength: 0.0, scaleHaze: 0.0 },
+    async build(engine, opts = {}) {
+      const giant = await spawnGiantFigure(engine, opts, {
+        preset: 'athletic_male',
+        name: 'Hungry Giant',
+        position: [0, 0, 0],
+        pose: getMacro('macro_dangle_above_mouth'),
+        mouthOpen: 0.94,
+      });
+
+      const handPos = getBoneWorldPos(giant, 'RightHand', [0.0, -0.255, 0.015]);
+      const tiny = await addTinyFigure(engine, opts, {
+        preset: 'stylized_female',
+        name: 'Dangled Tiny',
+        position: handPos,
+        rotationY: 0.65,
+        scale: 0.095,
+        poseId: 'pose_falling',
+        color: '#f472b6',
+      });
+      return [giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_bite_from_hand',
+    name: 'Playful Chomp from Giant\'s Fingers (Furry)',
+    theme: 'Hungry Giant',
+    tags: ['eat', 'hungry', 'furry', 'wolf', 'bite', 'fangs', 'hand', 'mouth', 'chomp'],
+    scaleBadge: '1:20 Furry Chomp',
+    desc: 'Giant furry wolf opens wide with exposed fangs while holding a tiny explorer pinched right before their snout.',
+    camera: { pos: [0.66, 1.54, 0.84], target: [0.0, 1.44, 0.16], fov: 54 },
+    optics: { focusDistance: 0.76, focusRange: 0.62, macroBlur: 0.28, fisheyeStrength: 0.0, scaleHaze: 0.0 },
+    async build(engine, opts = {}) {
+      const giant = await spawnGiantFigure(engine, opts, {
+        preset: 'anthro_wolf',
+        name: 'Hungry Wolf Giant',
+        position: [0, 0, 0],
+        pose: getMacro('macro_hand_to_mouth_bite'),
+        mouthOpen: 0.94,
+      });
+
+      const handPos = getBoneWorldPos(giant, 'RightHand', [0.055, -0.02, 0.065]);
+      const tiny = await addTinyFigure(engine, opts, {
+        preset: 'mannequin',
+        name: 'Pinched Tiny',
+        position: handPos,
+        rotationY: -2.4,
+        scale: 0.088,
+        poseId: 'pose_boxing_guard',
+        color: '#38bdf8',
+      });
+      return [giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_spoon_scoop_eat',
+    name: 'Scooped Up on a Giant Spoon',
+    theme: 'Hungry Giant',
+    tags: ['eat', 'spoon', 'bowl', 'soup', 'hungry', 'table', 'bite', 'chomp', 'tiny'],
+    scaleBadge: '1:20 Spoon Rescue',
+    desc: 'Seated giant raises a gleaming spoon toward an open mouth while a tiny rider clings inside the spoon bowl above dinner!',
+    camera: { pos: [0.68, 1.28, 1.06], target: [0.02, 1.12, 0.28], fov: 54 },
+    optics: { focusDistance: 0.9, focusRange: 0.72, macroBlur: 0.26, fisheyeStrength: 0.0, scaleHaze: 0.0 },
+    async build(engine, opts = {}) {
+      const chair = engine.addProp('prop_chair', { position: [0, 0, -0.16], recordHistory: false });
+      const desk = engine.addProp('prop_desk', { position: [0, 0, 0.64], recordHistory: false });
+      const bowl = engine.addProp('prop_giant_bowl', { position: [0.04, 0.81, 0.5], recordHistory: false });
+
+      const giant = await spawnGiantFigure(engine, opts, {
+        preset: 'stylized_female',
+        name: 'Seated Hungry Giant',
+        position: [0, 0.04, 0.02],
+        pose: getMacro('macro_spoon_feed_chomp'),
+        mouthOpen: 0.9,
+      });
+
+      const handPos = getBoneWorldPos(giant, 'RightHand');
+      const mouthArr = getJawMouthAnchor(giant, 0.17, -0.02, 0.0);
+      const spoonTarget = new THREE.Vector3(mouthArr[0], mouthArr[1] - 0.02, mouthArr[2] + 0.05);
+      const handleAnchor = new THREE.Vector3(handPos[0], handPos[1] - 0.042, handPos[2]);
+      const spoonPos = spoonTarget.clone().lerp(handleAnchor, 0.56);
+
+      const spoon = engine.addProp('prop_giant_spoon', {
+        position: [spoonPos.x, spoonPos.y, spoonPos.z],
+        recordHistory: false,
+      });
+      spoon.object3D.scale.setScalar(1.02);
+      spoon.object3D.lookAt(spoonTarget);
+      spoon.object3D.updateMatrixWorld(true);
+
+      const scoopWorld = new THREE.Vector3(0, 0.016, 0.085);
+      spoon.object3D.localToWorld(scoopWorld);
+
+      const tiny = await addTinyFigure(engine, opts, {
+        preset: 'mannequin',
+        name: 'Spoon Rider Tiny',
+        position: [scoopWorld.x, scoopWorld.y, scoopWorld.z],
+        rotationY: 1.9,
+        scale: 0.09,
+        poseId: 'pose_sit_huddled',
+        color: '#f59e0b',
+      });
+      return [chair, desk, bowl, giant, spoon, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_donut_snack_chomp',
+    name: 'Caught on the Giant\'s Glazed Donut (Furry)',
+    theme: 'Hungry Giant',
+    tags: ['eat', 'donut', 'snack', 'furry', 'fox', 'table', 'hungry', 'chomp', 'sprint'],
+    scaleBadge: '1:22 Snack Chase',
+    desc: 'Giant furry fox swoops open-mouthed across the study desk toward a glazed donut as a tiny runner dashes off the frosting!',
+    camera: { pos: [0.7, 1.24, 1.24], target: [0.04, 1.04, 0.42], fov: 56 },
+    optics: { focusDistance: 0.92, focusRange: 0.72, macroBlur: 0.26, fisheyeStrength: 0.0, scaleHaze: 0.0 },
+    async build(engine, opts = {}) {
+      const chair = engine.addProp('prop_chair', { position: [0, 0, -0.16], recordHistory: false });
+      const desk = engine.addProp('prop_desk', { position: [0, 0, 0.64], recordHistory: false });
+      const donut = engine.addProp('prop_donut', { position: [0.04, 0.81, 0.5], recordHistory: false });
+      donut.object3D.scale.setScalar(1.05);
+
+      const giant = await spawnGiantFigure(engine, opts, {
+        preset: 'anthro_fox',
+        name: 'Snack-Hunting Fox',
+        position: [0, 0.04, 0.0],
+        pose: getMacro('macro_table_lean_chomp'),
+        mouthOpen: 0.94,
+      });
+
+      const tiny = await addTinyFigure(engine, opts, {
+        preset: 'mannequin',
+        name: 'Frosting Sprinter',
+        position: [0.08, 0.942, 0.63],
+        rotationY: 0.35,
+        scale: 0.095,
+        poseId: 'pose_sprint_run',
+        color: '#38bdf8',
+      });
+      return [chair, desk, donut, giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_dragon_jaws_ambush',
+    name: 'Giant Dragon Looming with Open Jaws (Tiny POV)',
+    theme: 'Hungry Giant',
+    tags: ['eat', 'dragon', 'jaws', 'furry', 'scalie', 'kaiju', 'bite', 'ambush', 'tiny pov'],
+    scaleBadge: '1:28 Jaws POV',
+    desc: 'Street-level Tiny POV looking straight into a giant dragon\'s roaring, fanged jaws swooping down to floor height!',
+    camera: { pos: [0.58, 0.3, 1.78], target: [0.02, 0.58, 0.24], fov: 66 },
+    optics: { focusDistance: 1.05, focusRange: 0.78, macroBlur: 0.22, fisheyeStrength: 0.0, scaleHaze: 0.0 },
+    async build(engine, opts = {}) {
+      const giant = await spawnGiantFigure(engine, opts, {
+        preset: 'anthro_dragon',
+        name: 'Hungry Dragon Giant',
+        position: [0, 0, 0],
+        scale: 1.25,
+        pose: getMacro('macro_floor_lunge_chomp'),
+        mouthOpen: 0.96,
+      });
+
+      const jawPos = getJawMouthAnchor(giant, 0.34, -0.1, 0.02);
+      const tiny = await addTinyFigure(engine, opts, {
+        preset: 'mannequin',
+        name: 'Escaping Tiny',
+        position: [jawPos[0] + 0.02, 0, Math.max(0.76, jawPos[2] + 0.14)],
+        rotationY: 0.18,
+        scale: 0.09,
+        poseId: 'pose_sprint_run',
+        color: '#f59e0b',
+      });
+      return [giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_mug_sip_escape',
+    name: 'Trapped on the Giant\'s Coffee Mug Rim',
+    theme: 'Hungry Giant',
+    tags: ['eat', 'drink', 'mug', 'coffee', 'cup', 'sip', 'mouth', 'table', 'hungry'],
+    scaleBadge: '1:20 Mug Perch',
+    desc: 'Giant lifts a steaming coffee mug toward an open mouth while a tiny friend waves frantically from the ceramic rim!',
+    camera: { pos: [0.66, 1.34, 1.12], target: [0.02, 1.16, 0.24], fov: 56 },
+    optics: { focusDistance: 0.9, focusRange: 0.72, macroBlur: 0.26, fisheyeStrength: 0.0, scaleHaze: 0.0 },
+    async build(engine, opts = {}) {
+      const chair = engine.addProp('prop_chair', { position: [0, 0, -0.16], recordHistory: false });
+      const desk = engine.addProp('prop_desk', { position: [0, 0, 0.64], recordHistory: false });
+
+      const giant = await spawnGiantFigure(engine, opts, {
+        preset: 'athletic_male',
+        name: 'Coffee-Break Giant',
+        position: [0, 0.04, 0.02],
+        pose: getMacro('macro_spoon_feed_chomp'),
+        mouthOpen: 0.88,
+      });
+
+      const handPos = getBoneWorldPos(giant, 'RightHand');
+      const mug = engine.addProp('prop_giant_mug', {
+        position: [handPos[0] - 0.01, handPos[1] - 0.072, handPos[2] + 0.02],
+        recordHistory: false,
+      });
+      mug.object3D.scale.setScalar(1.04);
+      mug.object3D.rotation.set(-0.14, 0.24, 0.14);
+      mug.object3D.updateMatrixWorld(true);
+
+      const rimWorld = new THREE.Vector3(0.045, 0.14, 0.045);
+      mug.object3D.localToWorld(rimWorld);
+
+      const tiny = await addTinyFigure(engine, opts, {
+        preset: 'stylized_female',
+        name: 'Mug-Rim Tiny',
+        position: [rimWorld.x, rimWorld.y, rimWorld.z],
+        rotationY: 0.72,
+        scale: 0.088,
+        poseId: 'pose_waving',
+        color: '#f472b6',
+      });
+      return [chair, desk, giant, mug, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_prying_open_jaws',
+    name: 'Holding Back the Giant\'s Jaws (Furry)',
+    theme: 'Hungry Giant',
+    tags: ['eat', 'jaws', 'furry', 'wolf', 'mouth', 'teeth', 'fangs', 'escape', 'hungry'],
+    scaleBadge: '1:18 Jaw Standoff',
+    desc: 'Giant wolf opens wide over a tiny hero planted right in front of the tongue and fangs, bracing back against the chomp!',
+    camera: { pos: [0.68, 1.3, 0.74], target: [0.02, 1.24, 0.3], fov: 48 },
+    optics: { focusDistance: 0.78, focusRange: 0.64, macroBlur: 0.26, fisheyeStrength: 0.0, scaleHaze: 0.0 },
+    async build(engine, opts = {}) {
+      const giant = await spawnGiantFigure(engine, opts, {
+        preset: 'anthro_wolf',
+        name: 'Snapping Wolf Giant',
+        position: [0, 0, 0],
+        pose: getMacro('macro_big_yawn'),
+        mouthOpen: 0.96,
+      });
+
+      const jawPos = getJawMouthAnchor(giant, 0.195, -0.056, 0.015);
+      const tiny = await addTinyFigure(engine, opts, {
+        preset: 'mannequin',
+        name: 'Jaw-Bracing Hero',
+        position: jawPos,
+        rotationY: 2.85,
+        scale: 0.064,
+        poseId: 'pose_spell_cast',
+        color: '#38bdf8',
       });
       return [giant, tiny];
     },

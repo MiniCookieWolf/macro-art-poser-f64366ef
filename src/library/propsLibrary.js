@@ -20,6 +20,8 @@ export const PROP_PRESETS = [
   { id: 'prop_sneaker', name: 'Giant Sneaker', category: 'Macro Scenes', defaultColor: '#dc2626' },
   { id: 'prop_pencil', name: 'Giant Pencil', category: 'Macro Scenes', defaultColor: '#eab308' },
   { id: 'prop_donut', name: 'Giant Glazed Donut', category: 'Macro Scenes', defaultColor: '#d97706' },
+  { id: 'prop_giant_spoon', name: 'Giant Spoon', category: 'Macro Scenes', defaultColor: '#cbd5e1' },
+  { id: 'prop_giant_bowl', name: 'Giant Dining Bowl', category: 'Macro Scenes', defaultColor: '#f8fafc' },
   { id: 'prop_coin_stack', name: 'Giant Coin Stack', category: 'Macro Scenes', defaultColor: '#d97706' },
   { id: 'prop_glass_jar', name: 'Glass Terrarium Jar', category: 'Macro Scenes', defaultColor: '#bae6fd' },
   { id: 'prop_park_bench', name: 'Park Bench', category: 'Macro Scenes', defaultColor: '#8c5a3c' },
@@ -348,6 +350,63 @@ export function buildProceduralProp(propId, colorHex = null) {
         sp.rotation.set(Math.PI / 2, a * 1.7, 0);
         group.add(sp);
       }
+      break;
+    }
+    case 'prop_giant_spoon': {
+      const metalMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(colorHex || preset.defaultColor),
+        roughness: 0.22,
+        metalness: 0.78,
+        side: THREE.DoubleSide,
+      });
+      // Curved oval spoon scoop (lower hemisphere)
+      const bowl = m(
+        new THREE.SphereGeometry(0.082, 22, 12, 0, Math.PI * 2, Math.PI * 0.5, Math.PI * 0.5),
+        metalMat
+      );
+      bowl.scale.set(0.82, 0.42, 1.25);
+      bowl.position.set(0, 0.036, 0.085);
+      // Rim ring for metallic gleam
+      const rim = m(new THREE.TorusGeometry(0.082, 0.0045, 8, 24), metalMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.scale.set(0.82, 1.25, 1);
+      rim.position.set(0, 0.036, 0.085);
+      // Tapered stem & handle along -Z
+      const neck = m(new THREE.BoxGeometry(0.022, 0.008, 0.13), metalMat);
+      neck.position.set(0, 0.038, -0.075);
+      neck.rotation.x = -0.06;
+      const handle = m(new THREE.BoxGeometry(0.028, 0.009, 0.22), metalMat);
+      handle.position.set(0, 0.044, -0.235);
+      handle.rotation.x = 0.04;
+      const tip = m(new THREE.CylinderGeometry(0.015, 0.015, 0.009, 12), metalMat);
+      tip.position.set(0, 0.04, -0.342);
+      group.add(bowl, rim, neck, handle, tip);
+      group.userData.primaryMaterial = metalMat;
+      break;
+    }
+    case 'prop_giant_bowl': {
+      const ceramicMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(colorHex || preset.defaultColor),
+        roughness: 0.25,
+        metalness: 0.06,
+        side: THREE.DoubleSide,
+      });
+      const wall = m(new THREE.CylinderGeometry(0.24, 0.145, 0.145, 28, 1, true), ceramicMat);
+      wall.position.y = 0.074;
+      const base = m(new THREE.CylinderGeometry(0.145, 0.138, 0.014, 24), ceramicMat);
+      base.position.y = 0.007;
+      const rim = m(new THREE.TorusGeometry(0.24, 0.012, 10, 28), ceramicMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.145;
+      const soupMat = new THREE.MeshStandardMaterial({
+        color: 0xd97706,
+        roughness: 0.16,
+        metalness: 0.08,
+      });
+      const soup = m(new THREE.CylinderGeometry(0.2, 0.2, 0.01, 24), soupMat);
+      soup.position.y = 0.092;
+      group.add(wall, base, rim, soup);
+      group.userData.primaryMaterial = ceramicMat;
       break;
     }
     case 'prop_coin_stack': {

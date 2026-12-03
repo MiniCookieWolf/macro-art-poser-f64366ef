@@ -521,7 +521,7 @@ export function capturePoseThumbnail(engine, size = 256) {
     width: size,
     height: size,
     transparent: false,
-    background: new THREE.Color(0x1b1f27),
+    background: new THREE.Color(engine.settings?.theme === 'light' ? 0xe5e8ee : 0x1b1f27),
     includeGrid: false,
   });
   return canvas.toDataURL('image/jpeg', 0.82);

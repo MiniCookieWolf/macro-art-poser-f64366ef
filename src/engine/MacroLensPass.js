@@ -53,8 +53,8 @@ const MACRO_FRAG = /* glsl */ `
     p.x *= aspect;
     float r = length(p);
     float k = strength * 0.42;
-    // Slight zoom-in compensation so edges remain filled
-    float scale = 1.0 / (1.0 + k * 0.55);
+    // Zoom-in compensation so all viewport corners stay inside [0, 1] without dark borders
+    float scale = 1.0 / (1.0 + k * (aspect * aspect + 1.0));
     float rDistorted = r * (1.0 + k * r * r) * scale;
     vec2 warped = r > 0.0001 ? (p / r) * rDistorted : p;
     warped.x /= aspect;
@@ -64,9 +64,9 @@ const MACRO_FRAG = /* glsl */ `
   void main() {
     vec2 uv = applyFisheye(vUv, uFisheye);
 
-    // Subtle circular vignette outside extreme fisheye frame
+    // Match active studio theme if any extreme UV falls outside bounds
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-      gl_FragColor = vec4(0.03, 0.04, 0.06, 1.0);
+      gl_FragColor = vec4(uHazeColor, 1.0);
       return;
     }
 
