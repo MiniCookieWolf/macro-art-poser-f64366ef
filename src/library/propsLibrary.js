@@ -12,10 +12,22 @@ export const PROP_PRESETS = [
   { id: 'prop_couch', name: 'Giant Couch / Sofa', category: 'Macro Scenes', defaultColor: '#475569' },
   { id: 'prop_coffee_table', name: 'Coffee Table', category: 'Macro Scenes', defaultColor: '#785a40' },
   { id: 'prop_desk', name: 'Study Desk', category: 'Macro Scenes', defaultColor: '#8c6b4f' },
+  { id: 'prop_giant_bed', name: 'Giant Bed & Pillow', category: 'Macro Scenes', defaultColor: '#475569' },
   { id: 'prop_giant_mug', name: 'Coffee Mug', category: 'Macro Scenes', defaultColor: '#e2e8f0' },
   { id: 'prop_giant_book', name: 'Stack of Books', category: 'Macro Scenes', defaultColor: '#9f1239' },
+  { id: 'prop_smartphone', name: 'Giant Smartphone', category: 'Macro Scenes', defaultColor: '#1e293b' },
+  { id: 'prop_laptop', name: 'Giant Laptop', category: 'Macro Scenes', defaultColor: '#64748b' },
+  { id: 'prop_sneaker', name: 'Giant Sneaker', category: 'Macro Scenes', defaultColor: '#dc2626' },
+  { id: 'prop_pencil', name: 'Giant Pencil', category: 'Macro Scenes', defaultColor: '#eab308' },
+  { id: 'prop_donut', name: 'Giant Glazed Donut', category: 'Macro Scenes', defaultColor: '#d97706' },
+  { id: 'prop_coin_stack', name: 'Giant Coin Stack', category: 'Macro Scenes', defaultColor: '#d97706' },
+  { id: 'prop_glass_jar', name: 'Glass Terrarium Jar', category: 'Macro Scenes', defaultColor: '#bae6fd' },
+  { id: 'prop_park_bench', name: 'Park Bench', category: 'Macro Scenes', defaultColor: '#8c5a3c' },
+  { id: 'prop_tree_giant', name: 'Forest Pine Tree', category: 'Macro Scenes', defaultColor: '#15803d' },
   { id: 'prop_skyscraper', name: 'Mini Skyscraper', category: 'Macro Scenes', defaultColor: '#64748b' },
   { id: 'prop_city_cluster', name: 'Mini City Block', category: 'Macro Scenes', defaultColor: '#475569' },
+  { id: 'prop_bridge', name: 'Mini Suspension Bridge', category: 'Macro Scenes', defaultColor: '#b91c1c' },
+  { id: 'prop_mini_car', name: 'Mini City Car', category: 'Macro Scenes', defaultColor: '#ef4444' },
   { id: 'prop_tiny_ref', name: 'Tiny Viewer Scale Ref', category: 'Macro Scenes', defaultColor: '#38bdf8' },
   // Weapons
   { id: 'prop_sword', name: 'Longsword', category: 'Weapons', defaultColor: '#94a3b8' },
@@ -192,6 +204,280 @@ export function buildProceduralProp(propId, colorHex = null) {
           const strip = m(new THREE.BoxGeometry(bw + 0.012, 0.038, bd + 0.012), windowMat);
           strip.position.set(bx, 0.11 + r * 0.125, bz);
           group.add(strip);
+        }
+      }
+      break;
+    }
+    case 'prop_giant_bed': {
+      const frame = m(new THREE.BoxGeometry(1.72, 0.24, 2.15), darkMat);
+      frame.position.y = 0.16;
+      const mattress = m(
+        new THREE.BoxGeometry(1.62, 0.24, 2.04),
+        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.78 })
+      );
+      mattress.position.y = 0.36;
+      const blanket = m(new THREE.BoxGeometry(1.66, 0.08, 1.32), primaryMat);
+      blanket.position.set(0, 0.46, 0.34);
+      const headboard = m(new THREE.BoxGeometry(1.74, 0.92, 0.12), darkMat);
+      headboard.position.set(0, 0.56, -1.04);
+      const pillowMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85 });
+      const pillow1 = m(new THREE.BoxGeometry(0.66, 0.14, 0.42), pillowMat);
+      pillow1.position.set(-0.38, 0.52, -0.72);
+      pillow1.rotation.x = 0.14;
+      const pillow2 = pillow1.clone();
+      pillow2.position.x = 0.38;
+      group.add(frame, mattress, blanket, headboard, pillow1, pillow2);
+      break;
+    }
+    case 'prop_smartphone': {
+      const body = m(new THREE.BoxGeometry(0.18, 0.018, 0.36), primaryMat);
+      body.position.y = 0.009;
+      const screen = m(
+        new THREE.BoxGeometry(0.162, 0.004, 0.332),
+        new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          emissive: 0x0284c7,
+          emissiveIntensity: 0.38,
+          roughness: 0.18,
+          metalness: 0.25,
+        })
+      );
+      screen.position.y = 0.019;
+      const island = m(new THREE.BoxGeometry(0.042, 0.005, 0.012), darkMat);
+      island.position.set(0, 0.02, -0.145);
+      group.add(body, screen, island);
+      break;
+    }
+    case 'prop_laptop': {
+      const base = m(new THREE.BoxGeometry(0.46, 0.022, 0.32), primaryMat);
+      base.position.y = 0.011;
+      const keys = m(new THREE.BoxGeometry(0.40, 0.006, 0.16), darkMat);
+      keys.position.set(0, 0.023, -0.02);
+      const trackpad = m(new THREE.BoxGeometry(0.13, 0.004, 0.08), darkMat);
+      trackpad.position.set(0, 0.023, 0.105);
+      const lidPivot = new THREE.Group();
+      lidPivot.position.set(0, 0.022, -0.155);
+      lidPivot.rotation.x = -0.28;
+      const lid = m(new THREE.BoxGeometry(0.46, 0.31, 0.016), primaryMat);
+      lid.position.set(0, 0.155, 0);
+      const display = m(
+        new THREE.BoxGeometry(0.43, 0.275, 0.006),
+        new THREE.MeshStandardMaterial({
+          color: 0x7dd3fc,
+          emissive: 0x0369a1,
+          emissiveIntensity: 0.35,
+          roughness: 0.2,
+        })
+      );
+      display.position.set(0, 0.158, 0.009);
+      lidPivot.add(lid, display);
+      group.add(base, keys, trackpad, lidPivot);
+      break;
+    }
+    case 'prop_sneaker': {
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55 });
+      const sole = m(new THREE.BoxGeometry(0.24, 0.065, 0.58), whiteMat);
+      sole.position.set(0, 0.032, 0);
+      const upper = m(new THREE.BoxGeometry(0.22, 0.13, 0.42), primaryMat);
+      upper.position.set(0, 0.125, -0.04);
+      const toeBox = m(new THREE.SphereGeometry(0.115, 16, 12), primaryMat);
+      toeBox.scale.set(0.95, 0.62, 1.35);
+      toeBox.position.set(0, 0.095, 0.16);
+      const toeCap = m(new THREE.SphereGeometry(0.105, 14, 10), whiteMat);
+      toeCap.scale.set(0.96, 0.54, 0.95);
+      toeCap.position.set(0, 0.072, 0.235);
+      const collar = m(new THREE.CylinderGeometry(0.098, 0.106, 0.11, 16), darkMat);
+      collar.position.set(0, 0.19, -0.17);
+      const tongue = m(new THREE.BoxGeometry(0.13, 0.11, 0.05), whiteMat);
+      tongue.position.set(0, 0.20, -0.02);
+      tongue.rotation.x = -0.35;
+      for (let i = 0; i < 4; i++) {
+        const lace = m(new THREE.BoxGeometry(0.145, 0.014, 0.022), whiteMat);
+        lace.position.set(0, 0.165 - i * 0.016, 0.02 + i * 0.048);
+        group.add(lace);
+      }
+      group.add(sole, upper, toeBox, toeCap, collar, tongue);
+      break;
+    }
+    case 'prop_pencil': {
+      const barrel = m(new THREE.CylinderGeometry(0.022, 0.022, 0.56, 6), primaryMat);
+      barrel.rotation.z = Math.PI / 2;
+      barrel.position.set(0, 0.022, 0);
+      const ferrule = m(
+        new THREE.CylinderGeometry(0.023, 0.023, 0.055, 14),
+        new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.7 })
+      );
+      ferrule.rotation.z = Math.PI / 2;
+      ferrule.position.set(-0.305, 0.022, 0);
+      const eraser = m(
+        new THREE.CylinderGeometry(0.022, 0.022, 0.055, 14),
+        new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.7 })
+      );
+      eraser.rotation.z = Math.PI / 2;
+      eraser.position.set(-0.355, 0.022, 0);
+      const wood = m(
+        new THREE.ConeGeometry(0.022, 0.085, 12),
+        new THREE.MeshStandardMaterial({ color: 0xdeb887, roughness: 0.7 })
+      );
+      wood.rotation.z = -Math.PI / 2;
+      wood.position.set(0.322, 0.022, 0);
+      const tip = m(new THREE.ConeGeometry(0.008, 0.032, 10), darkMat);
+      tip.rotation.z = -Math.PI / 2;
+      tip.position.set(0.352, 0.022, 0);
+      group.add(barrel, ferrule, eraser, wood, tip);
+      break;
+    }
+    case 'prop_donut': {
+      const dough = m(new THREE.TorusGeometry(0.145, 0.062, 16, 28), primaryMat);
+      dough.rotation.x = Math.PI / 2;
+      dough.position.y = 0.062;
+      const glazeMat = new THREE.MeshStandardMaterial({ color: 0xf472b6, roughness: 0.25, metalness: 0.08 });
+      const glaze = m(new THREE.TorusGeometry(0.145, 0.056, 14, 28), glazeMat);
+      glaze.rotation.x = Math.PI / 2;
+      glaze.position.y = 0.078;
+      group.add(dough, glaze);
+      const sprinkleCols = [0xfef08a, 0x38bdf8, 0xf8fafc, 0x34d399];
+      for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const r = 0.142 + ((i % 3) - 1) * 0.022;
+        const sp = m(
+          new THREE.CapsuleGeometry(0.005, 0.016, 4, 6),
+          new THREE.MeshStandardMaterial({ color: sprinkleCols[i % sprinkleCols.length], roughness: 0.35 })
+        );
+        sp.position.set(Math.cos(a) * r, 0.132, Math.sin(a) * r);
+        sp.rotation.set(Math.PI / 2, a * 1.7, 0);
+        group.add(sp);
+      }
+      break;
+    }
+    case 'prop_coin_stack': {
+      const coinMat = new THREE.MeshStandardMaterial({
+        color: new THREE.Color(colorHex || '#eab308'),
+        roughness: 0.28,
+        metalness: 0.72,
+      });
+      const offsets = [
+        [0, 0],
+        [0.012, -0.008],
+        [-0.008, 0.01],
+        [0.014, 0.006],
+        [-0.004, -0.006],
+      ];
+      offsets.forEach(([ox, oz], idx) => {
+        const coin = m(new THREE.CylinderGeometry(0.092, 0.092, 0.018, 24), coinMat);
+        coin.position.set(ox, 0.009 + idx * 0.019, oz);
+        group.add(coin);
+      });
+      break;
+    }
+    case 'prop_glass_jar': {
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: new THREE.Color(colorHex || '#bae6fd'),
+        transparent: true,
+        opacity: 0.26,
+        roughness: 0.12,
+        metalness: 0.05,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      const body = m(new THREE.CylinderGeometry(0.16, 0.16, 0.34, 24, 1, true), glassMat);
+      body.position.y = 0.175;
+      const base = m(new THREE.CylinderGeometry(0.16, 0.16, 0.014, 24), glassMat);
+      base.position.y = 0.007;
+      const neck = m(new THREE.CylinderGeometry(0.125, 0.155, 0.055, 24, 1, true), glassMat);
+      neck.position.y = 0.37;
+      const rim = m(new THREE.TorusGeometry(0.126, 0.012, 10, 24), accentMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 0.40;
+      group.add(body, base, neck, rim);
+      break;
+    }
+    case 'prop_park_bench': {
+      for (const sz of [-0.14, 0, 0.14]) {
+        const slat = m(new THREE.BoxGeometry(1.55, 0.032, 0.11), primaryMat);
+        slat.position.set(0, 0.46, sz);
+        group.add(slat);
+      }
+      for (const by of [0.64, 0.78, 0.92]) {
+        const backSlat = m(new THREE.BoxGeometry(1.55, 0.095, 0.032), primaryMat);
+        backSlat.position.set(0, by, -0.22);
+        backSlat.rotation.x = -0.16;
+        group.add(backSlat);
+      }
+      for (const lx of [-0.66, 0.66]) {
+        const legFront = m(new THREE.BoxGeometry(0.05, 0.46, 0.05), darkMat);
+        legFront.position.set(lx, 0.23, 0.16);
+        const legBack = m(new THREE.BoxGeometry(0.05, 0.94, 0.05), darkMat);
+        legBack.position.set(lx, 0.47, -0.2);
+        const arm = m(new THREE.BoxGeometry(0.055, 0.04, 0.42), darkMat);
+        arm.position.set(lx, 0.64, -0.02);
+        group.add(legFront, legBack, arm);
+      }
+      break;
+    }
+    case 'prop_tree_giant': {
+      const trunk = m(
+        new THREE.CylinderGeometry(0.075, 0.11, 0.72, 12),
+        new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.85 })
+      );
+      trunk.position.y = 0.36;
+      const c1 = m(new THREE.ConeGeometry(0.42, 0.68, 12), primaryMat);
+      c1.position.y = 0.88;
+      const c2 = m(new THREE.ConeGeometry(0.34, 0.62, 12), primaryMat);
+      c2.position.y = 1.24;
+      const c3 = m(new THREE.ConeGeometry(0.24, 0.52, 12), primaryMat);
+      c3.position.y = 1.56;
+      group.add(trunk, c1, c2, c3);
+      break;
+    }
+    case 'prop_bridge': {
+      const deck = m(new THREE.BoxGeometry(3.2, 0.055, 0.38), darkMat);
+      deck.position.y = 0.34;
+      const lane = m(
+        new THREE.BoxGeometry(3.16, 0.008, 0.025),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.6 })
+      );
+      lane.position.y = 0.37;
+      group.add(deck, lane);
+      for (const tx of [-0.95, 0.95]) {
+        const pL = m(new THREE.BoxGeometry(0.075, 1.15, 0.075), primaryMat);
+        pL.position.set(tx, 0.575, 0.16);
+        const pR = pL.clone();
+        pR.position.z = -0.16;
+        const bar1 = m(new THREE.BoxGeometry(0.07, 0.07, 0.38), primaryMat);
+        bar1.position.set(tx, 0.78, 0);
+        const bar2 = bar1.clone();
+        bar2.position.y = 1.08;
+        group.add(pL, pR, bar1, bar2);
+      }
+      // Suspension main cables
+      for (const cz of [-0.16, 0.16]) {
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(-1.55, 0.38, cz),
+          new THREE.Vector3(-0.95, 1.12, cz),
+          new THREE.Vector3(0, 0.44, cz),
+          new THREE.Vector3(0.95, 1.12, cz),
+          new THREE.Vector3(1.55, 0.38, cz),
+        ]);
+        const cable = m(new THREE.TubeGeometry(curve, 32, 0.012, 6, false), primaryMat);
+        group.add(cable);
+      }
+      break;
+    }
+    case 'prop_mini_car': {
+      const chassis = m(new THREE.BoxGeometry(0.14, 0.052, 0.30), primaryMat);
+      chassis.position.y = 0.044;
+      const cabin = m(new THREE.BoxGeometry(0.125, 0.045, 0.15), primaryMat);
+      cabin.position.set(0, 0.088, -0.015);
+      const glass = m(new THREE.BoxGeometry(0.13, 0.032, 0.13), windowMat);
+      glass.position.set(0, 0.088, -0.015);
+      group.add(chassis, cabin, glass);
+      for (const wx of [-0.072, 0.072]) {
+        for (const wz of [-0.095, 0.095]) {
+          const wheel = m(new THREE.CylinderGeometry(0.024, 0.024, 0.02, 12), darkMat);
+          wheel.rotation.z = Math.PI / 2;
+          wheel.position.set(wx, 0.024, wz);
+          group.add(wheel);
         }
       }
       break;

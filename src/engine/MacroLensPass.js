@@ -188,9 +188,10 @@ export class MacroLensPass {
   }
 
   isEffectActive(settings) {
+    const blurActive = settings.blurEnabled !== false && settings.macroBlur > 0.01;
     return (
       !settings.depthPreview &&
-      (settings.macroBlur > 0.01 ||
+      (blurActive ||
         settings.fisheyeStrength > 0.01 ||
         settings.scaleHaze > 0.01)
     );
@@ -202,7 +203,7 @@ export class MacroLensPass {
     u.uFar.value = camera.far;
     u.uFocusDistance.value = settings.focusDistance;
     u.uFocusRange.value = settings.focusRange;
-    u.uBlurStrength.value = settings.macroBlur;
+    u.uBlurStrength.value = settings.blurEnabled !== false ? settings.macroBlur : 0.0;
     u.uFisheye.value = settings.fisheyeStrength;
     u.uHazeStrength.value = settings.scaleHaze;
     u.uHazeColor.value.setHex(settings.theme === 'light' ? 0xdbe4f0 : 0x1e2532);

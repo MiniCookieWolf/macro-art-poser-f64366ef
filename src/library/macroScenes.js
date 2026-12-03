@@ -1,20 +1,718 @@
+import * as THREE from 'three';
 import { MACRO_POSES } from './macroPoses.js';
 import { BUILTIN_POSES } from './builtinPoses.js';
 
 /**
- * Premade Macro Scenes & Standard Studio Scenes Library
- * Each Macro Scene configures giant/tiny models, scaled environment props,
- * Tiny-POV camera angle, Wide/Fisheye FOV, and Macro Depth-of-Field blur!
+ * Premade Macro (Giant) & Micro (Tiny) Scenes + Standard Studio Scenes Library
+ *
+ * Researched across classic macro/micro art traditions:
+ * - Studio Ghibli / The Borrowers / Arrietty (everyday objects as terrain)
+ * - Tatsuya Tanaka Miniature Calendar & David Gilliver Miniature Worlds (food & desk dioramas)
+ * - The Iron Giant / The BFG / Gentle Giant Companion art (palm lifts, shoulder rides, forest giants)
+ * - Gulliver's Travels (sleeping giant landscape)
+ * - Shadow of the Colossus / Kaiju / 50-Foot Retro Sci-Fi (monumental scale & atmospheric haze)
+ *
+ * Each scene stages giant/tiny articulated figures, scale-anchor props, miniature-eye-level
+ * or worm's-eye camera framing, FOV, and Macro Depth-of-Field optics.
  */
 
 const getMacro = (id) => MACRO_POSES.find((p) => p.id === id)?.pose;
 const getPose = (id) => BUILTIN_POSES.find((p) => p.id === id)?.pose;
 
+export const MACRO_SCENE_CATEGORIES = [
+  'All',
+  'Gentle & Companion',
+  'Micro Adventures',
+  'Resting & Slice-of-Life',
+  'Towering & Looming',
+  'Kaiju & Mythic',
+];
+
+function addTinyFigure(
+  engine,
+  {
+    preset = 'mannequin',
+    name = 'Tiny Explorer',
+    position = [0, 0, 0],
+    rotationY = 0,
+    scale = 0.095,
+    poseId = 'pose_relaxed_stand',
+    color = '#38bdf8',
+  } = {}
+) {
+  const tiny = engine.addProceduralModel(preset, {
+    position,
+    pose: getPose(poseId),
+    select: false,
+    recordHistory: false,
+  });
+  tiny.name = name;
+  tiny.object3D.scale.setScalar(scale);
+  tiny.object3D.rotation.y = rotationY;
+  engine.setItemColor(tiny.id, color);
+  return tiny;
+}
+
+function getBoneWorldPos(modelItem, boneId, offset = [0, 0, 0]) {
+  modelItem.object3D.updateMatrixWorld(true);
+  const bone = modelItem.rigAdapter?.boneMap?.[boneId];
+  const wp = new THREE.Vector3();
+  if (bone) {
+    bone.getWorldPosition(wp);
+  } else {
+    wp.copy(modelItem.object3D.position);
+  }
+  return [wp.x + offset[0], wp.y + offset[1], wp.z + offset[2]];
+}
+
 export const PREMADE_MACRO_SCENES = [
+  // =========================================================================
+  // GENTLE & COMPANION (Iron Giant, BFG, Shoulder Ride, Palm Cradle)
+  // =========================================================================
+  {
+    id: 'macro_scene_shoulder_ride',
+    name: 'Shoulder Companion Ride',
+    theme: 'Gentle & Companion',
+    tags: ['shoulder', 'ride', 'companion', 'gentle', 'friend', 'tiny', 'giant', 'perch'],
+    scaleBadge: '1:18 Companion',
+    desc: 'Tiny companion perched happily on a gentle giant\'s shoulder as the giant turns to chat eye-to-eye.',
+    camera: { pos: [0.64, 1.56, 0.56], target: [0.06, 1.56, 0.04], fov: 56 },
+    optics: { focusDistance: 0.56, focusRange: 0.5, macroBlur: 0.48, fisheyeStrength: 0.06, scaleHaze: 0.0 },
+    build(engine) {
+      const giant = engine.addProceduralModel('stylized_female', {
+        position: [0, 0, 0],
+        pose: getMacro('macro_shoulder_perch'),
+        recordHistory: false,
+      });
+      giant.name = 'Gentle Giant';
+
+      const perchPos = getBoneWorldPos(giant, 'LeftArm', [0.02, 0.055, 0.02]);
+      const tiny = addTinyFigure(engine, {
+        preset: 'chibi',
+        name: 'Shoulder Rider',
+        position: perchPos,
+        rotationY: -1.15,
+        scale: 0.105,
+        poseId: 'pose_sit_chair',
+        color: '#38bdf8',
+      });
+      return [giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_palm_cradle',
+    name: 'Gentle Palm Lift (Iron Giant Tribute)',
+    theme: 'Gentle & Companion',
+    tags: ['palm', 'hand', 'iron giant', 'gentle', 'lift', 'talking', 'tiny', 'friend'],
+    scaleBadge: '1:20 Hand-Held',
+    desc: 'Iconic gentle-giant moment: a tiny adventurer stands waving in a giant\'s open cupped palm at chest level.',
+    camera: { pos: [0.58, 1.24, 0.88], target: [0.05, 1.46, 0.14], fov: 58 },
+    optics: { focusDistance: 0.72, focusRange: 0.55, macroBlur: 0.46, fisheyeStrength: 0.08, scaleHaze: 0.0 },
+    build(engine) {
+      const giant = engine.addProceduralModel('blocky', {
+        position: [0, 0, 0],
+        pose: getMacro('macro_open_palm_gaze'),
+        recordHistory: false,
+      });
+      giant.name = 'Friendly Iron Giant';
+      engine.setItemColor(giant.id, '#64748b');
+
+      const palmPos = getBoneWorldPos(giant, 'LeftHand', [0.0, 0.025, 0.02]);
+      const tiny = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Tiny Friend',
+        position: palmPos,
+        rotationY: 2.85,
+        scale: 0.095,
+        poseId: 'pose_waving',
+        color: '#f59e0b',
+      });
+      return [giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_protective_cradle',
+    name: 'Two-Hand Protective Shelter',
+    theme: 'Gentle & Companion',
+    tags: ['cradle', 'both hands', 'protect', 'cozy', 'gentle', 'macro', 'cupped'],
+    scaleBadge: '1:22 Cozy Macro',
+    desc: 'Giant cups both hands together near their chest to shelter a tiny traveler seated warmly inside.',
+    camera: { pos: [0.06, 1.38, 0.86], target: [0.0, 1.48, 0.12], fov: 60 },
+    optics: { focusDistance: 0.68, focusRange: 0.52, macroBlur: 0.5, fisheyeStrength: 0.08, scaleHaze: 0.0 },
+    build(engine) {
+      const giant = engine.addProceduralModel('stylized_female', {
+        position: [0, 0, 0],
+        pose: getMacro('macro_two_hand_cradle'),
+        recordHistory: false,
+      });
+      giant.name = 'Cradling Giant';
+
+      const lPos = getBoneWorldPos(giant, 'LeftHand');
+      const rPos = getBoneWorldPos(giant, 'RightHand');
+      const midPos = [(lPos[0] + rPos[0]) * 0.5, Math.min(lPos[1], rPos[1]) + 0.02, (lPos[2] + rPos[2]) * 0.5 + 0.02];
+      const tiny = addTinyFigure(engine, {
+        preset: 'stylized_female',
+        name: 'Sheltered Tiny',
+        position: midPos,
+        rotationY: Math.PI,
+        scale: 0.09,
+        poseId: 'pose_sit_crossed',
+        color: '#34d399',
+      });
+      return [giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_forest_giant',
+    name: 'Forest Giant & Tiny Hiker',
+    theme: 'Gentle & Companion',
+    tags: ['forest', 'trees', 'woodland', 'hiker', 'kneel', 'poke', 'iron giant', 'nature'],
+    scaleBadge: '1:45 Woodland',
+    desc: 'Among towering pines, a quiet woodland giant drops to one knee to greet a tiny forest hiker.',
+    camera: { pos: [0.34, 0.14, 1.32], target: [-0.02, 0.66, 0.1], fov: 72 },
+    optics: { focusDistance: 1.05, focusRange: 0.9, macroBlur: 0.34, fisheyeStrength: 0.12, scaleHaze: 0.18 },
+    build(engine) {
+      const t1 = engine.addProp('prop_tree_giant', { position: [-1.15, 0, -0.55], recordHistory: false });
+      t1.object3D.scale.setScalar(1.35);
+      const t2 = engine.addProp('prop_tree_giant', { position: [1.18, 0, -0.42], recordHistory: false });
+      t2.object3D.scale.setScalar(1.15);
+      const t3 = engine.addProp('prop_tree_giant', { position: [-0.72, 0, -1.25], recordHistory: false });
+      t3.object3D.scale.setScalar(1.55);
+      const t4 = engine.addProp('prop_tree_giant', { position: [0.82, 0, 0.68], recordHistory: false });
+      t4.object3D.scale.setScalar(0.88);
+
+      const giant = engine.addProceduralModel('athletic_male', {
+        position: [0, 0, -0.05],
+        pose: getMacro('macro_kneel_poke'),
+        recordHistory: false,
+      });
+      giant.name = 'Woodland Giant';
+      engine.setItemColor(giant.id, '#94a3b8');
+
+      const tiny = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Tiny Hiker',
+        position: [0.06, 0, 0.72],
+        rotationY: Math.PI,
+        scale: 0.1,
+        poseId: 'pose_waving',
+        color: '#f59e0b',
+      });
+      return [t1, t2, t3, t4, giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_pickup_face',
+    name: 'Picked Up to Giant\'s Face',
+    theme: 'Gentle & Companion',
+    tags: ['pickup', 'face', 'curious', 'hand', 'pinch', 'close-up', 'macro'],
+    scaleBadge: '1:30 Hand-Sized',
+    desc: 'Close-up macro lens POV from the giant\'s fingertips looking directly into their looming curious face!',
+    camera: { pos: [-0.12, 1.56, 0.62], target: [0.02, 1.6, 0.04], fov: 60 },
+    optics: { focusDistance: 0.55, focusRange: 0.52, macroBlur: 0.58, fisheyeStrength: 0.12, scaleHaze: 0.0 },
+    build(engine) {
+      const giant = engine.addProceduralModel('mannequin', {
+        position: [0, 0, 0],
+        pose: getMacro('macro_pickup_to_face'),
+        recordHistory: false,
+      });
+      giant.name = 'Curious Giant';
+      return [giant];
+    },
+  },
+  {
+    id: 'macro_scene_stomach_watching',
+    name: 'Curious Giant Watching Floor Viewer',
+    theme: 'Gentle & Companion',
+    tags: ['stomach', 'elbows', 'floor', 'watching', 'curious', 'eye to eye', 'close-up'],
+    scaleBadge: '1:30 Close-Up',
+    desc: 'Giant lying on stomach propped on elbows, gazing intensely eye-to-eye with a tiny floor visitor.',
+    camera: { pos: [0.14, 0.16, 1.42], target: [0.0, 0.34, 0.3], fov: 62 },
+    optics: { focusDistance: 0.85, focusRange: 0.65, macroBlur: 0.52, fisheyeStrength: 0.1, scaleHaze: 0.0 },
+    build(engine) {
+      const giant = engine.addProceduralModel('stylized_female', {
+        position: [0, 0, 0],
+        pose: getMacro('macro_stomach_chin_rest'),
+        recordHistory: false,
+      });
+      giant.name = 'Curious Giant';
+      const tiny = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Tiny Visitor',
+        position: [-0.04, 0, 1.02],
+        rotationY: Math.PI,
+        scale: 0.095,
+        poseId: 'pose_hands_on_hips',
+        color: '#38bdf8',
+      });
+      return [giant, tiny];
+    },
+  },
+
+  // =========================================================================
+  // MICRO ADVENTURES (Borrowers / Arrietty, Tatsuya Tanaka, Everyday Objects)
+  // =========================================================================
+  {
+    id: 'macro_scene_borrower_desk',
+    name: 'Borrower Desk Expedition (Arrietty Style)',
+    theme: 'Micro Adventures',
+    tags: ['borrowers', 'arrietty', 'desk', 'laptop', 'pencil', 'books', 'mug', 'coins', 'micro', 'tiny'],
+    scaleBadge: '1:16 Borrowers',
+    desc: 'Two tiny adventurers cross a pencil bridge and climb towering books beside a glowing laptop and coffee mug!',
+    camera: { pos: [0.36, 0.92, 1.08], target: [-0.06, 0.94, 0.42], fov: 56 },
+    optics: { focusDistance: 0.64, focusRange: 0.48, macroBlur: 0.56, fisheyeStrength: 0.04, scaleHaze: 0.0 },
+    build(engine) {
+      const desk = engine.addProp('prop_desk', { position: [0, 0, 0.52], recordHistory: false });
+      const laptop = engine.addProp('prop_laptop', { position: [-0.02, 0.81, 0.3], recordHistory: false });
+      laptop.object3D.rotation.y = 0.15;
+      const books = engine.addProp('prop_giant_book', { position: [-0.5, 0.81, 0.56], recordHistory: false });
+      const mug = engine.addProp('prop_giant_mug', { position: [0.54, 0.81, 0.44], recordHistory: false });
+      const coins = engine.addProp('prop_coin_stack', { position: [0.24, 0.81, 0.68], recordHistory: false });
+      const pencil = engine.addProp('prop_pencil', { position: [-0.14, 0.85, 0.64], recordHistory: false });
+      pencil.object3D.rotation.set(0, -0.22, -0.18);
+
+      const scout = addTinyFigure(engine, {
+        preset: 'stylized_female',
+        name: 'Borrower Scout',
+        position: [-0.46, 0.93, 0.58],
+        rotationY: 0.95,
+        scale: 0.095,
+        poseId: 'pose_heroic_stance',
+        color: '#f472b6',
+      });
+      const climber = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Borrower Climber',
+        position: [0.06, 0.81, 0.68],
+        rotationY: -0.75,
+        scale: 0.095,
+        poseId: 'pose_walk_stride',
+        color: '#38bdf8',
+      });
+      return [desk, laptop, books, mug, coins, pencil, scout, climber];
+    },
+  },
+  {
+    id: 'macro_scene_smartphone_stage',
+    name: 'Giant Smartphone Hangout',
+    theme: 'Micro Adventures',
+    tags: ['smartphone', 'phone', 'screen', 'table', 'modern', 'micro', 'tiny', 'giant', 'leaning'],
+    scaleBadge: '1:18 Modern Micro',
+    desc: 'Tiny figure hangs out on a glowing giant smartphone screen while their giant friend leans over the coffee table!',
+    camera: { pos: [0.24, 0.58, 1.38], target: [0.0, 0.78, 0.36], fov: 66 },
+    optics: { focusDistance: 0.66, focusRange: 0.55, macroBlur: 0.52, fisheyeStrength: 0.08, scaleHaze: 0.0 },
+    build(engine) {
+      const table = engine.addProp('prop_coffee_table', { position: [0, 0, 0.88], recordHistory: false });
+      const phone = engine.addProp('prop_smartphone', { position: [0.0, 0.47, 0.92], recordHistory: false });
+      phone.object3D.rotation.y = 0.22;
+      const mug = engine.addProp('prop_giant_mug', { position: [-0.42, 0.47, 0.82], recordHistory: false });
+
+      const giant = engine.addProceduralModel('stylized_female', {
+        position: [0, 0, 0.05],
+        pose: getMacro('macro_looming_hands_knees'),
+        recordHistory: false,
+      });
+      giant.name = 'Curious Roommate';
+
+      const tiny = addTinyFigure(engine, {
+        preset: 'chibi',
+        name: 'Screen Lounger',
+        position: [0.01, 0.491, 0.92],
+        rotationY: Math.PI,
+        scale: 0.095,
+        poseId: 'pose_sit_crossed',
+        color: '#38bdf8',
+      });
+      return [table, phone, mug, giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_sneaker_climb',
+    name: 'Sneaker Mountain & Squatting Giant',
+    theme: 'Micro Adventures',
+    tags: ['sneaker', 'shoe', 'climb', 'squat', 'floor', 'bedroom', 'micro', 'giant'],
+    scaleBadge: '1:24 Floor Micro',
+    desc: 'A giant sneaker towers like a cliff beside a tiny climber while the giant squats right behind to watch.',
+    camera: { pos: [0.46, 0.14, 1.38], target: [-0.02, 0.48, 0.38], fov: 68 },
+    optics: { focusDistance: 0.78, focusRange: 0.62, macroBlur: 0.46, fisheyeStrength: 0.12, scaleHaze: 0.0 },
+    build(engine) {
+      const sneaker = engine.addProp('prop_sneaker', { position: [-0.24, 0, 0.78], recordHistory: false });
+      sneaker.object3D.rotation.y = 0.42;
+      const coins = engine.addProp('prop_coin_stack', { position: [0.34, 0, 0.92], recordHistory: false });
+
+      const giant = engine.addProceduralModel('athletic_male', {
+        position: [0.06, 0, -0.05],
+        pose: getMacro('macro_squat_eye_level'),
+        recordHistory: false,
+      });
+      giant.name = 'Watching Giant';
+
+      const tiny = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Tiny Climber',
+        position: [0.06, 0, 0.88],
+        rotationY: -0.65,
+        scale: 0.09,
+        poseId: 'pose_heroic_stance',
+        color: '#f59e0b',
+      });
+      return [sneaker, coins, giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_donut_picnic',
+    name: 'Tiny Pastry Picnic (Tanaka Tribute)',
+    theme: 'Micro Adventures',
+    tags: ['donut', 'food', 'picnic', 'tatsuya tanaka', 'miniature', 'mug', 'tabletop', 'micro', 'cozy'],
+    scaleBadge: '1:18 Miniature Life',
+    desc: 'Inspired by Tatsuya Tanaka\'s Miniature Calendar: two tiny friends picnic atop and beside a colossal glazed donut!',
+    camera: { pos: [0.44, 0.64, 1.38], target: [0.0, 0.56, 0.82], fov: 50 },
+    optics: { focusDistance: 0.58, focusRange: 0.42, macroBlur: 0.62, fisheyeStrength: 0.0, scaleHaze: 0.0 },
+    build(engine) {
+      const table = engine.addProp('prop_coffee_table', { position: [0, 0, 0.84], recordHistory: false });
+      const donut = engine.addProp('prop_donut', { position: [-0.04, 0.47, 0.84], recordHistory: false });
+      donut.object3D.scale.setScalar(1.38);
+      const mug = engine.addProp('prop_giant_mug', { position: [0.38, 0.47, 0.72], recordHistory: false });
+      const pencil = engine.addProp('prop_pencil', { position: [-0.36, 0.47, 0.96], recordHistory: false });
+      pencil.object3D.rotation.y = 0.52;
+
+      const sitter = addTinyFigure(engine, {
+        preset: 'stylized_female',
+        name: 'Donut Sitter',
+        position: [0.12, 0.62, 0.95],
+        rotationY: 0.45,
+        scale: 0.09,
+        poseId: 'pose_sit_chair',
+        color: '#38bdf8',
+      });
+      const lounger = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Picnic Lounger',
+        position: [-0.22, 0.47, 0.98],
+        rotationY: 0.85,
+        scale: 0.09,
+        poseId: 'pose_waving',
+        color: '#34d399',
+      });
+      return [table, donut, mug, pencil, sitter, lounger];
+    },
+  },
+  {
+    id: 'macro_scene_glass_jar',
+    name: 'Terrarium Glass Jar Discovery',
+    theme: 'Micro Adventures',
+    tags: ['jar', 'glass', 'terrarium', 'bfg', 'fairy', 'desk', 'micro', 'giant', 'discovery'],
+    scaleBadge: '1:20 Fairy Jar',
+    desc: 'A giant peers closely at a translucent glass terrarium jar on their desk with a tiny visitor standing inside.',
+    camera: { pos: [0.38, 0.96, 1.06], target: [0.0, 1.08, 0.24], fov: 62 },
+    optics: { focusDistance: 0.56, focusRange: 0.45, macroBlur: 0.52, fisheyeStrength: 0.06, scaleHaze: 0.0 },
+    build(engine) {
+      const chair = engine.addProp('prop_chair', { position: [0, 0, -0.14], recordHistory: false });
+      const desk = engine.addProp('prop_desk', { position: [0, 0, 0.56], recordHistory: false });
+      const jar = engine.addProp('prop_glass_jar', { position: [0.04, 0.81, 0.62], recordHistory: false });
+      const books = engine.addProp('prop_giant_book', { position: [-0.46, 0.81, 0.52], recordHistory: false });
+
+      const giant = engine.addProceduralModel('stylized_female', {
+        position: [0, 0, 0.04],
+        pose: getPose('pose_sit_chair'),
+        recordHistory: false,
+      });
+      giant.name = 'Curious Collector';
+
+      const tiny = addTinyFigure(engine, {
+        preset: 'stylized_female',
+        name: 'Tiny Inside Jar',
+        position: [0.04, 0.825, 0.62],
+        rotationY: Math.PI,
+        scale: 0.095,
+        poseId: 'pose_waving',
+        color: '#f59e0b',
+      });
+      return [chair, desk, jar, books, giant, tiny];
+    },
+  },
+
+  // =========================================================================
+  // RESTING & SLICE-OF-LIFE (Gulliver, Bedroom, Couch, Study Desk, Park Bench)
+  // =========================================================================
+  {
+    id: 'macro_scene_sleeping_couch',
+    name: 'Giant Sleeping on Couch (Tabletop POV)',
+    theme: 'Resting & Slice-of-Life',
+    tags: ['couch', 'sofa', 'sleeping', 'nap', 'tabletop', 'mug', 'books', 'living room'],
+    scaleBadge: '1:25 Tabletop',
+    desc: 'Giant sleeping peacefully on a big couch with feet stretched out while tiny viewer looks from the coffee table beside a huge mug!',
+    camera: { pos: [0.22, 0.56, 1.54], target: [0.0, 0.78, -0.15], fov: 68 },
+    optics: { focusDistance: 1.02, focusRange: 0.85, macroBlur: 0.52, fisheyeStrength: 0.1, scaleHaze: 0.05 },
+    build(engine) {
+      const couch = engine.addProp('prop_couch', { position: [0, 0, -0.45], recordHistory: false });
+      const table = engine.addProp('prop_coffee_table', { position: [0, 0, 1.25], recordHistory: false });
+      const mug = engine.addProp('prop_giant_mug', { position: [-0.28, 0.47, 1.18], recordHistory: false });
+      const books = engine.addProp('prop_giant_book', { position: [0.42, 0.47, 1.15], recordHistory: false });
+      const tiny = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Tabletop Viewer',
+        position: [0.08, 0.47, 1.26],
+        rotationY: Math.PI,
+        scale: 0.09,
+        poseId: 'pose_relaxed_stand',
+        color: '#38bdf8',
+      });
+
+      const giant = engine.addProceduralModel('stylized_female', {
+        position: [0, 0.04, -0.15],
+        pose: getMacro('macro_sleeping_couch'),
+        recordHistory: false,
+      });
+      giant.name = 'Sleeping Giant';
+      return [couch, table, mug, books, tiny, giant];
+    },
+  },
+  {
+    id: 'macro_scene_gulliver_nap',
+    name: 'Gulliver\'s Sleeping Giant',
+    theme: 'Resting & Slice-of-Life',
+    tags: ['gulliver', 'sleeping', 'back', 'landscape', 'explorers', 'classic', 'giant', 'tiny'],
+    scaleBadge: '1:30 Gulliver',
+    desc: 'Inspired by Gulliver\'s Travels: a colossal traveler sleeps on their back while tiny explorers survey them like a mountain range.',
+    camera: { pos: [0.84, 0.18, 1.38], target: [-0.04, 0.24, 0.08], fov: 66 },
+    optics: { focusDistance: 1.08, focusRange: 0.9, macroBlur: 0.42, fisheyeStrength: 0.08, scaleHaze: 0.06 },
+    build(engine) {
+      const giant = engine.addProceduralModel('athletic_male', {
+        position: [0, 0, 0],
+        pose: getMacro('macro_sleeping_back'),
+        recordHistory: false,
+      });
+      giant.name = 'Sleeping Gulliver';
+
+      const tiny1 = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Tiny Scout',
+        position: [0.36, 0, 0.56],
+        rotationY: -0.9,
+        scale: 0.09,
+        poseId: 'pose_hands_on_hips',
+        color: '#f59e0b',
+      });
+      const tiny2 = addTinyFigure(engine, {
+        preset: 'stylized_female',
+        name: 'Tiny Climber',
+        position: [-0.28, 0, 0.14],
+        rotationY: 1.2,
+        scale: 0.09,
+        poseId: 'pose_waving',
+        color: '#38bdf8',
+      });
+      return [giant, tiny1, tiny2];
+    },
+  },
+  {
+    id: 'macro_scene_bedroom_morning',
+    name: 'Morning Bedroom Giant',
+    theme: 'Resting & Slice-of-Life',
+    tags: ['bed', 'bedroom', 'pillow', 'sleeping', 'morning', 'wake up', 'phone', 'cozy'],
+    scaleBadge: '1:25 Bedroom',
+    desc: 'Giant sleeps curled across a huge bed beside a giant smartphone while a tiny roommate waves from the pillow to wake them!',
+    camera: { pos: [0.46, 0.68, 0.88], target: [-0.05, 0.68, -0.25], fov: 64 },
+    optics: { focusDistance: 0.82, focusRange: 0.65, macroBlur: 0.48, fisheyeStrength: 0.06, scaleHaze: 0.0 },
+    build(engine) {
+      const bed = engine.addProp('prop_giant_bed', { position: [0, 0, 0], recordHistory: false });
+      const phone = engine.addProp('prop_smartphone', { position: [0.56, 0.48, -0.42], recordHistory: false });
+      phone.object3D.rotation.y = -0.35;
+
+      const giant = engine.addProceduralModel('stylized_female', {
+        position: [-0.08, 0.48, 0.12],
+        pose: getMacro('macro_sleeping_side'),
+        recordHistory: false,
+      });
+      giant.name = 'Sleepy Giant';
+
+      const tiny = addTinyFigure(engine, {
+        preset: 'chibi',
+        name: 'Alarm-Clock Tiny',
+        position: [0.28, 0.58, -0.62],
+        rotationY: -0.45,
+        scale: 0.095,
+        poseId: 'pose_waving',
+        color: '#f59e0b',
+      });
+      return [bed, phone, giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_desk_nap',
+    name: 'Giant Napping at Study Desk',
+    theme: 'Resting & Slice-of-Life',
+    tags: ['desk', 'nap', 'sleeping', 'study', 'books', 'mug', 'student'],
+    scaleBadge: '1:20 Desk Scale',
+    desc: 'Giant asleep on folded arms at a desk while tiny viewer stands beside giant books & coffee mug.',
+    camera: { pos: [0.46, 0.89, 0.88], target: [0.0, 0.96, 0.05], fov: 64 },
+    optics: { focusDistance: 0.72, focusRange: 0.62, macroBlur: 0.54, fisheyeStrength: 0.08, scaleHaze: 0.04 },
+    build(engine) {
+      const chair = engine.addProp('prop_chair', { position: [0, 0, -0.14], recordHistory: false });
+      const desk = engine.addProp('prop_desk', { position: [0, 0, 0.58], recordHistory: false });
+      const books = engine.addProp('prop_giant_book', { position: [-0.46, 0.81, 0.52], recordHistory: false });
+      const mug = engine.addProp('prop_giant_mug', { position: [0.46, 0.81, 0.58], recordHistory: false });
+      const tiny = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Desk Tiny',
+        position: [0.28, 0.81, 0.72],
+        rotationY: -2.6,
+        scale: 0.09,
+        poseId: 'pose_thinking',
+        color: '#38bdf8',
+      });
+
+      const giant = engine.addProceduralModel('mannequin', {
+        position: [0, 0, 0],
+        pose: getMacro('macro_desk_nap'),
+        recordHistory: false,
+      });
+      giant.name = 'Napping Giant';
+      return [chair, desk, books, mug, tiny, giant];
+    },
+  },
+  {
+    id: 'macro_scene_park_bench',
+    name: 'Park Bench Hangout (Giant & Tiny)',
+    theme: 'Resting & Slice-of-Life',
+    tags: ['park', 'bench', 'tree', 'sitting', 'slice of life', 'cozy', 'giant', 'tiny'],
+    scaleBadge: '1:20 Slice-of-Life',
+    desc: 'Wholesome afternoon in the park: giant relaxes on a wooden bench under a pine tree while a tiny friend sits right beside them.',
+    camera: { pos: [0.92, 0.64, 0.96], target: [0.12, 0.86, 0.04], fov: 58 },
+    optics: { focusDistance: 1.05, focusRange: 0.75, macroBlur: 0.4, fisheyeStrength: 0.04, scaleHaze: 0.04 },
+    build(engine) {
+      const bench = engine.addProp('prop_park_bench', { position: [0, 0, 0], recordHistory: false });
+      const tree = engine.addProp('prop_tree_giant', { position: [-1.18, 0, -0.72], recordHistory: false });
+      tree.object3D.scale.setScalar(1.45);
+
+      const giant = engine.addProceduralModel('mannequin', {
+        position: [-0.18, 0, 0.06],
+        pose: getPose('pose_sit_chair'),
+        recordHistory: false,
+      });
+      giant.name = 'Park Giant';
+
+      const tiny = addTinyFigure(engine, {
+        preset: 'stylized_female',
+        name: 'Bench Companion',
+        position: [0.54, 0.478, 0.08],
+        rotationY: -0.75,
+        scale: 0.1,
+        poseId: 'pose_sit_chair',
+        color: '#f472b6',
+      });
+      return [bench, tree, giant, tiny];
+    },
+  },
+
+  // =========================================================================
+  // TOWERING & LOOMING (Worm's-Eye, Accidental Step, 50-Foot Highway)
+  // =========================================================================
+  {
+    id: 'macro_scene_towering_gaze',
+    name: 'Towering Giant Looking Down',
+    theme: 'Towering & Looming',
+    tags: ['towering', 'looking down', 'worms eye', 'looming', 'wide', 'dominant'],
+    scaleBadge: '1:40 Worm\'s-Eye',
+    desc: 'Classic worm\'s-eye wide-angle composition looking straight up at a towering giant peering down at you.',
+    camera: { pos: [0.08, 0.11, 1.18], target: [0.0, 1.24, 0.0], fov: 82 },
+    optics: { focusDistance: 1.55, focusRange: 1.1, macroBlur: 0.3, fisheyeStrength: 0.25, scaleHaze: 0.15 },
+    build(engine) {
+      const giant = engine.addProceduralModel('stylized_female', {
+        position: [0, 0, 0],
+        pose: getMacro('macro_towering_lookdown'),
+        recordHistory: false,
+      });
+      giant.name = 'Towering Giant';
+      const tiny = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Tiny Onlooker',
+        position: [0.02, 0, 0.78],
+        rotationY: Math.PI,
+        scale: 0.085,
+        poseId: 'pose_relaxed_stand',
+        color: '#38bdf8',
+      });
+      return [giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_accidental_step',
+    name: 'Accidental Giant Step (Ground POV)',
+    theme: 'Towering & Looming',
+    tags: ['step', 'foot', 'accidental', 'fisheye', 'underfoot', 'ground', 'looming'],
+    scaleBadge: '1:50 Tiny POV',
+    desc: 'Extreme ground-level Fisheye POV directly underneath an oblivious giant\'s descending foot!',
+    camera: { pos: [-0.14, 0.07, 0.88], target: [-0.08, 0.86, 0.18], fov: 92 },
+    optics: { focusDistance: 0.62, focusRange: 0.72, macroBlur: 0.44, fisheyeStrength: 0.48, scaleHaze: 0.12 },
+    build(engine) {
+      const giant = engine.addProceduralModel('athletic_male', {
+        position: [0, 0, 0],
+        pose: getMacro('macro_accidental_step'),
+        recordHistory: false,
+      });
+      giant.name = 'Striding Giant';
+      const tiny = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Tiny Runner',
+        position: [-0.12, 0, 0.56],
+        rotationY: 0.35,
+        scale: 0.085,
+        poseId: 'pose_sprint_run',
+        color: '#38bdf8',
+      });
+      return [giant, tiny];
+    },
+  },
+  {
+    id: 'macro_scene_highway_colossus',
+    name: '50-Foot Highway Colossus (Retro Tribute)',
+    theme: 'Towering & Looming',
+    tags: ['highway', '50 foot', 'cars', 'traffic', 'street', 'retro', 'giant', 'towering'],
+    scaleBadge: '1:80 Retro Giant',
+    desc: 'Classic sci-fi poster framing: a 50-foot giant straddles a highway packed with miniature cars while a motorist looks up!',
+    camera: { pos: [0.12, 0.12, 1.56], target: [0.0, 1.18, 0.0], fov: 84 },
+    optics: { focusDistance: 1.75, focusRange: 1.35, macroBlur: 0.24, fisheyeStrength: 0.24, scaleHaze: 0.24 },
+    build(engine) {
+      const car1 = engine.addProp('prop_mini_car', { position: [-0.28, 0, 0.86], color: '#ef4444', recordHistory: false });
+      car1.object3D.rotation.y = 0.18;
+      const car2 = engine.addProp('prop_mini_car', { position: [0.34, 0, 0.56], color: '#3b82f6', recordHistory: false });
+      car2.object3D.rotation.y = -0.32;
+      const car3 = engine.addProp('prop_mini_car', { position: [0.04, 0, 1.14], color: '#f59e0b', recordHistory: false });
+      car3.object3D.rotation.y = 0.06;
+      const tower = engine.addProp('prop_skyscraper', { position: [-1.18, 0, -0.78], recordHistory: false });
+      tower.object3D.scale.setScalar(0.95);
+
+      const giant = engine.addProceduralModel('stylized_female', {
+        position: [0, 0, 0],
+        pose: getMacro('macro_towering_lookdown'),
+        recordHistory: false,
+      });
+      giant.name = '50-Foot Colossus';
+      giant.object3D.scale.setScalar(1.22);
+
+      const motorist = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Tiny Motorist',
+        position: [-0.14, 0, 0.96],
+        rotationY: Math.PI,
+        scale: 0.08,
+        poseId: 'pose_waving',
+        color: '#f8fafc',
+      });
+      return [car1, car2, car3, tower, giant, motorist];
+    },
+  },
+
+  // =========================================================================
+  // KAIJU & MYTHIC (Godzilla, Shadow of the Colossus, Bridge Attack)
+  // =========================================================================
   {
     id: 'macro_scene_godzilla_city',
     name: 'Kaiju / Godzilla Destroying City',
-    category: 'Macro Scenes',
+    theme: 'Kaiju & Mythic',
+    tags: ['godzilla', 'kaiju', 'city', 'skyscrapers', 'roar', 'monster', 'destruction'],
     scaleBadge: '1:200 Kaiju',
     desc: 'Colossal roaring giant towering amidst miniature skyscrapers — street-level Wide POV with atmospheric scale haze!',
     camera: { pos: [0.62, 0.14, 1.88], target: [0.0, 1.12, 0.0], fov: 84 },
@@ -41,137 +739,82 @@ export const PREMADE_MACRO_SCENES = [
     },
   },
   {
-    id: 'macro_scene_sleeping_couch',
-    name: 'Giant Sleeping on Couch (Tabletop POV)',
-    category: 'Macro Scenes',
-    scaleBadge: '1:25 Tabletop',
-    desc: 'Giant sleeping peacefully on a big couch with feet stretched out while viewer looks from the coffee table beside a huge mug!',
-    camera: { pos: [0.22, 0.56, 1.54], target: [0.0, 0.78, -0.15], fov: 68 },
-    optics: { focusDistance: 1.02, focusRange: 0.85, macroBlur: 0.52, fisheyeStrength: 0.1, scaleHaze: 0.05 },
+    id: 'macro_scene_colossus_duel',
+    name: 'Colossus vs Tiny Hero (Shadow of the Colossus)',
+    theme: 'Kaiju & Mythic',
+    tags: ['shadow of the colossus', 'titan', 'warrior', 'sword', 'hero', 'ruins', 'epic', 'fantasy'],
+    scaleBadge: '1:150 Mythic',
+    desc: 'A lone miniature sword hero faces down an ancient towering colossus amid ruined stone pillars and mythic mist.',
+    camera: { pos: [0.22, 0.16, 1.72], target: [0.0, 1.18, -0.15], fov: 86 },
+    optics: { focusDistance: 1.75, focusRange: 1.4, macroBlur: 0.22, fisheyeStrength: 0.2, scaleHaze: 0.48 },
     build(engine) {
-      const couch = engine.addProp('prop_couch', { position: [0, 0, -0.45], recordHistory: false });
-      const table = engine.addProp('prop_coffee_table', { position: [0, 0, 1.25], recordHistory: false });
-      const mug = engine.addProp('prop_giant_mug', { position: [-0.28, 0.47, 1.18], recordHistory: false });
-      const books = engine.addProp('prop_giant_book', { position: [0.42, 0.47, 1.15], recordHistory: false });
-      const tiny = engine.addProp('prop_tiny_ref', { position: [0.08, 0.47, 1.28], recordHistory: false });
-      tiny.object3D.scale.setScalar(0.75);
+      const p1 = engine.addProp('prop_cylinder', { position: [-1.1, 0, 0.42], color: '#64748b', recordHistory: false });
+      p1.object3D.scale.set(0.85, 1.45, 0.85);
+      const p2 = engine.addProp('prop_cylinder', { position: [1.12, 0, 0.18], color: '#64748b', recordHistory: false });
+      p2.object3D.scale.set(0.75, 1.1, 0.75);
+      p2.object3D.rotation.z = -0.18;
 
-      const giant = engine.addProceduralModel('stylized_female', {
-        position: [0, 0.04, -0.15],
-        pose: getMacro('macro_sleeping_couch'),
+      const colossus = engine.addProceduralModel('blocky', {
+        position: [0, 0, -0.25],
+        pose: getMacro('macro_titan_stomp'),
         recordHistory: false,
       });
-      giant.name = 'Sleeping Giant';
-      return [couch, table, mug, books, tiny, giant];
-    },
-  },
-  {
-    id: 'macro_scene_pickup_face',
-    name: 'Picked Up to Giant\'s Face',
-    category: 'Macro Scenes',
-    scaleBadge: '1:30 Hand-Sized',
-    desc: 'Close-up macro lens POV from the giant\'s fingertips looking directly into their looming curious face!',
-    camera: { pos: [-0.12, 1.56, 0.62], target: [0.02, 1.6, 0.04], fov: 60 },
-    optics: { focusDistance: 0.55, focusRange: 0.52, macroBlur: 0.58, fisheyeStrength: 0.12, scaleHaze: 0.0 },
-    build(engine) {
-      const giant = engine.addProceduralModel('mannequin', {
-        position: [0, 0, 0],
-        pose: getMacro('macro_pickup_to_face'),
-        recordHistory: false,
-      });
-      giant.name = 'Curious Giant';
-      return [giant];
-    },
-  },
-  {
-    id: 'macro_scene_accidental_step',
-    name: 'Accidental Giant Step (Ground POV)',
-    category: 'Macro Scenes',
-    scaleBadge: '1:50 Tiny POV',
-    desc: 'Extreme ground-level Fisheye POV directly underneath an oblivious giant\'s descending foot!',
-    camera: { pos: [-0.14, 0.07, 0.88], target: [-0.08, 0.86, 0.18], fov: 92 },
-    optics: { focusDistance: 0.62, focusRange: 0.72, macroBlur: 0.44, fisheyeStrength: 0.48, scaleHaze: 0.12 },
-    build(engine) {
-      const giant = engine.addProceduralModel('athletic_male', {
-        position: [0, 0, 0],
-        pose: getMacro('macro_accidental_step'),
-        recordHistory: false,
-      });
-      giant.name = 'Striding Giant';
-      const tiny = engine.addProp('prop_tiny_ref', { position: [-0.12, 0, 0.52], recordHistory: false });
-      tiny.object3D.scale.setScalar(0.65);
-      return [giant, tiny];
-    },
-  },
-  {
-    id: 'macro_scene_towering_gaze',
-    name: 'Towering Giant Looking Down',
-    category: 'Macro Scenes',
-    scaleBadge: '1:40 Worm\'s-Eye',
-    desc: 'Classic worm\'s-eye wide-angle composition looking straight up at a towering giant peering down at you.',
-    camera: { pos: [0.08, 0.11, 1.18], target: [0.0, 1.24, 0.0], fov: 82 },
-    optics: { focusDistance: 1.55, focusRange: 1.1, macroBlur: 0.3, fisheyeStrength: 0.25, scaleHaze: 0.15 },
-    build(engine) {
-      const giant = engine.addProceduralModel('stylized_female', {
-        position: [0, 0, 0],
-        pose: getMacro('macro_towering_lookdown'),
-        recordHistory: false,
-      });
-      giant.name = 'Towering Giant';
-      const tiny = engine.addProp('prop_tiny_ref', { position: [0.02, 0, 0.76], recordHistory: false });
-      tiny.object3D.scale.setScalar(0.6);
-      return [giant, tiny];
-    },
-  },
-  {
-    id: 'macro_scene_desk_nap',
-    name: 'Giant Napping at Study Desk',
-    category: 'Macro Scenes',
-    scaleBadge: '1:20 Desk Scale',
-    desc: 'Giant asleep on folded arms at a desk while tiny viewer stands beside giant books & coffee mug.',
-    camera: { pos: [0.46, 0.89, 0.88], target: [0.0, 0.96, 0.05], fov: 64 },
-    optics: { focusDistance: 0.72, focusRange: 0.62, macroBlur: 0.54, fisheyeStrength: 0.08, scaleHaze: 0.04 },
-    build(engine) {
-      const chair = engine.addProp('prop_chair', { position: [0, 0, -0.14], recordHistory: false });
-      const desk = engine.addProp('prop_desk', { position: [0, 0, 0.58], recordHistory: false });
-      const books = engine.addProp('prop_giant_book', { position: [-0.46, 0.81, 0.52], recordHistory: false });
-      const mug = engine.addProp('prop_giant_mug', { position: [0.46, 0.81, 0.58], recordHistory: false });
-      const tiny = engine.addProp('prop_tiny_ref', { position: [0.3, 0.81, 0.7], recordHistory: false });
-      tiny.object3D.scale.setScalar(0.65);
+      colossus.name = 'Ancient Colossus';
+      colossus.object3D.scale.setScalar(1.5);
+      engine.setItemColor(colossus.id, '#475569');
 
-      const giant = engine.addProceduralModel('mannequin', {
-        position: [0, 0, 0],
-        pose: getMacro('macro_desk_nap'),
-        recordHistory: false,
+      const hero = addTinyFigure(engine, {
+        preset: 'mannequin',
+        name: 'Tiny Hero',
+        position: [0.06, 0, 1.24],
+        rotationY: Math.PI,
+        scale: 0.095,
+        poseId: 'pose_sword_slash',
+        color: '#f59e0b',
       });
-      giant.name = 'Napping Giant';
-      return [chair, desk, books, mug, tiny, giant];
+      const sword = engine.addProp('prop_sword', { position: [0.11, 0.1, 1.22], recordHistory: false });
+      sword.object3D.scale.setScalar(0.11);
+      sword.object3D.rotation.set(0.5, 0.4, -0.8);
+      return [p1, p2, colossus, hero, sword];
     },
   },
   {
-    id: 'macro_scene_stomach_watching',
-    name: 'Curious Giant Watching Floor Viewer',
-    category: 'Macro Scenes',
-    scaleBadge: '1:30 Close-Up',
-    desc: 'Giant lying on stomach propped on elbows, gazing intensely eye-to-eye with shallow macro bokeh.',
-    camera: { pos: [0.06, 0.16, 1.38], target: [0.0, 0.34, 0.32], fov: 62 },
-    optics: { focusDistance: 0.85, focusRange: 0.65, macroBlur: 0.52, fisheyeStrength: 0.1, scaleHaze: 0.0 },
+    id: 'macro_scene_bridge_kaiju',
+    name: 'Kaiju Suspension Bridge Attack',
+    theme: 'Kaiju & Mythic',
+    tags: ['bridge', 'golden gate', 'kaiju', 'pacific rim', 'cars', 'sweep', 'epic', 'monster'],
+    scaleBadge: '1:220 Kaiju',
+    desc: 'Bridge-deck POV as a colossal kaiju rises beside a suspension bridge packed with miniature traffic!',
+    camera: { pos: [-1.18, 0.46, 0.72], target: [0.12, 1.04, -0.22], fov: 84 },
+    optics: { focusDistance: 1.65, focusRange: 1.35, macroBlur: 0.24, fisheyeStrength: 0.24, scaleHaze: 0.44 },
     build(engine) {
-      const giant = engine.addProceduralModel('stylized_female', {
-        position: [0, 0, 0],
-        pose: getMacro('macro_stomach_chin_rest'),
+      const bridge = engine.addProp('prop_bridge', { position: [0, 0, 0.56], recordHistory: false });
+      const car1 = engine.addProp('prop_mini_car', { position: [-0.62, 0.37, 0.52], color: '#f59e0b', recordHistory: false });
+      car1.object3D.rotation.y = Math.PI / 2;
+      car1.object3D.scale.setScalar(0.68);
+      const car2 = engine.addProp('prop_mini_car', { position: [0.08, 0.37, 0.6], color: '#38bdf8', recordHistory: false });
+      car2.object3D.rotation.y = Math.PI / 2 + 0.15;
+      car2.object3D.scale.setScalar(0.68);
+      const car3 = engine.addProp('prop_mini_car', { position: [0.58, 0.37, 0.54], color: '#e2e8f0', recordHistory: false });
+      car3.object3D.rotation.y = -Math.PI / 2;
+      car3.object3D.scale.setScalar(0.68);
+
+      const kaiju = engine.addProceduralModel('athletic_male', {
+        position: [0.18, 0, -0.45],
+        pose: getMacro('macro_kaiju_sweep'),
         recordHistory: false,
       });
-      giant.name = 'Curious Giant';
-      const tiny = engine.addProp('prop_tiny_ref', { position: [0.02, 0, 1.05], recordHistory: false });
-      tiny.object3D.scale.setScalar(0.68);
-      return [giant, tiny];
+      kaiju.name = 'Bridge Kaiju';
+      kaiju.object3D.scale.setScalar(1.45);
+      engine.setItemColor(kaiju.id, '#334155');
+      return [bridge, car1, car2, car3, kaiju];
     },
   },
   {
     id: 'macro_scene_kaiju_smash',
     name: 'Kaiju City Smash (Rooftop POV)',
-    category: 'Macro Scenes',
+    theme: 'Kaiju & Mythic',
+    tags: ['kaiju', 'smash', 'rooftop', 'city', 'titan', 'skyscrapers', 'action'],
     scaleBadge: '1:250 Colossus',
     desc: 'From a downtown skyscraper rooftop watching a towering titan slam down into the city streets!',
     camera: { pos: [-0.82, 0.62, 1.48], target: [0.0, 1.15, 0.0], fov: 86 },

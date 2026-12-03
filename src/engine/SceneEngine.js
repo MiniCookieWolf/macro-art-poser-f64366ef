@@ -68,6 +68,7 @@ export class SceneEngine {
       rimLightIntensity: 0.35,
       loadDefaultModel: true,
       // Macro Scale & Optical Lens Settings
+      blurEnabled: false,
       focusDistance: 1.45,
       focusRange: 1.15,
       macroBlur: 0.0,
@@ -434,6 +435,7 @@ export class SceneEngine {
       if (hits.length > 0) {
         const dist = Number(hits[0].distance.toFixed(2));
         this.updateSettings({
+          blurEnabled: true,
           focusDistance: Math.max(0.15, Math.min(14, dist)),
           macroBlur: Math.max(this.settings.macroBlur, 0.42),
           pickFocusMode: false,
@@ -1463,6 +1465,7 @@ export class SceneEngine {
     this.camera.position.fromArray(defCam.pos);
     this.setFOV(defCam.fov);
     this.updateSettings({
+      blurEnabled: false,
       macroBlur: 0,
       fisheyeStrength: 0,
       scaleHaze: 0,
@@ -1576,13 +1579,37 @@ export class SceneEngine {
     const patch = {};
     if (typeof focusDistance === 'number') patch.focusDistance = focusDistance;
     if (typeof focusRange === 'number') patch.focusRange = focusRange;
-    if (typeof macroBlur === 'number') patch.macroBlur = macroBlur;
+    if (typeof macroBlur === 'number') {
+      patch.macroBlur = macroBlur;
+      patch.blurEnabled = macroBlur > 0.01;
+    }
     if (typeof fisheyeStrength === 'number') patch.fisheyeStrength = fisheyeStrength;
     if (typeof scaleHaze === 'number') patch.scaleHaze = scaleHaze;
     if (scalePreset) patch.scalePreset = scalePreset;
     if (Object.keys(patch).length > 0) this.updateSettings(patch);
     else this._notify();
     this.orbit.update();
+  }
+
+  /**
+   * Toggle the Camera Blur Distance (Macro Depth-of-Field) effect On/Off
+   * while preserving the user's saved blur strength and focus distance.
+   */
+  toggleBlurDistance(forceState = null) {
+    const currentlyActive = Boolean(this.settings.blurEnabled && this.settings.macroBlur > 0.01);
+    const next = typeof forceState === 'boolean' ? forceState : !currentlyActive;
+    if (next) {
+      this.updateSettings({
+        blurEnabled: true,
+        macroBlur: this.settings.macroBlur > 0.05 ? this.settings.macroBlur : 0.45,
+      });
+    } else {
+      this.updateSettings({
+        blurEnabled: false,
+        pickFocusMode: false,
+      });
+    }
+    return next;
   }
 
   saveCameraPosition(name = null) {

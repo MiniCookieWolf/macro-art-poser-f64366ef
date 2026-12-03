@@ -10,7 +10,11 @@ import { CORE_BONES, BONE_LABELS, extractHandPose } from '../rig/unifiedRig.js';
 import { syncRigToCanonicalPose, getRigMappingSummary } from '../rig/boneMapper.js';
 import { BUILTIN_POSES, POSE_CATEGORIES } from '../library/builtinPoses.js';
 import { MACRO_POSES, MACRO_POSE_CATEGORIES } from '../library/macroPoses.js';
-import { PREMADE_MACRO_SCENES, PREMADE_STANDARD_SCENES } from '../library/macroScenes.js';
+import {
+  PREMADE_MACRO_SCENES,
+  PREMADE_STANDARD_SCENES,
+  MACRO_SCENE_CATEGORIES,
+} from '../library/macroScenes.js';
 import { HAND_POSE_PRESETS } from '../library/handPoses.js';
 import { BUILTIN_ANIMATIONS } from '../library/animations.js';
 import {
@@ -79,6 +83,8 @@ export class StudioModals {
     this.macroPoseSearch = '';
     this.macroAutoSnapCamera = true;
     this.scenesTab = 'macro';
+    this.sceneCategory = 'All';
+    this.sceneSearch = '';
     this.handSide = 'Left';
     this.sceneReplace = true;
     this.sceneAddAsGroup = true;
@@ -945,39 +951,56 @@ export class StudioModals {
         </div>
 
         <div class="divider"></div>
-        <div class="row-between">
+        <div class="row-between" style="flex-wrap:wrap;gap:6px;">
           <span class="section-label">Depth of Field (Focus / Blur Distance)</span>
-          <button class="btn-chip-accent" id="btn-pick-focus" style="background:${s.pickFocusMode ? 'var(--info)' : 'var(--accent)'};">
-            ${s.pickFocusMode ? 'Click on 3D Model...' : 'Click-to-Focus'}
-          </button>
+          <div style="display:flex;align-items:center;gap:6px;">
+            <button
+              class="${s.blurEnabled && s.macroBlur > 0.01 ? 'btn-chip-accent' : 'btn-chip-ghost'}"
+              id="btn-toggle-blur-effect"
+              type="button"
+              title="Toggle Camera Blur Distance Effect On/Off"
+            >
+              ${s.blurEnabled && s.macroBlur > 0.01 ? 'Blur: ON' : 'Blur: OFF'}
+            </button>
+            <button
+              class="btn-chip-accent"
+              id="btn-pick-focus"
+              type="button"
+              style="background:${s.pickFocusMode ? 'var(--info)' : 'var(--accent)'};"
+            >
+              ${s.pickFocusMode ? 'Tap 3D Model...' : 'Click-to-Focus'}
+            </button>
+          </div>
         </div>
 
-        <div class="field-row">
-          <div class="field-header">
-            <span>Focus Distance (Near Blur ↔ Far Blur)</span>
-            <span class="field-value" id="ml-fdist-val">${s.focusDistance.toFixed(2)}m</span>
+        <div id="ml-blur-controls" style="display:flex;flex-direction:column;gap:10px;transition:opacity 0.16s ease;opacity:${s.blurEnabled && s.macroBlur > 0.01 ? '1' : '0.52'};">
+          <div class="field-row">
+            <div class="field-header">
+              <span>Focus Distance (Near Blur ↔ Far Blur)</span>
+              <span class="field-value" id="ml-fdist-val">${s.focusDistance.toFixed(2)}m</span>
+            </div>
+            <input type="range" class="studio-slider" id="ml-fdist" min="0.15" max="8.0" step="0.05" value="${s.focusDistance}" />
+            <div class="row-between" style="font-size:10.5px;color:var(--text-muted);">
+              <span>Focus Close (Far Blurs)</span>
+              <span>Focus Far (Close Blurs)</span>
+            </div>
           </div>
-          <input type="range" class="studio-slider" id="ml-fdist" min="0.15" max="8.0" step="0.05" value="${s.focusDistance}" />
-          <div class="row-between" style="font-size:10.5px;color:var(--text-muted);">
-            <span>Focus Close (Far Blurs)</span>
-            <span>Focus Far (Close Blurs)</span>
-          </div>
-        </div>
 
-        <div class="field-row">
-          <div class="field-header">
-            <span>Macro Bokeh Blur Strength (Aperture)</span>
-            <span class="field-value" id="ml-blur-val">${Math.round(s.macroBlur * 100)}%</span>
+          <div class="field-row">
+            <div class="field-header">
+              <span>Macro Bokeh Blur Strength (Aperture)</span>
+              <span class="field-value" id="ml-blur-val">${Math.round(s.macroBlur * 100)}%</span>
+            </div>
+            <input type="range" class="studio-slider" id="ml-blur" min="0" max="1" step="0.02" value="${s.macroBlur}" />
           </div>
-          <input type="range" class="studio-slider" id="ml-blur" min="0" max="1" step="0.02" value="${s.macroBlur}" />
-        </div>
 
-        <div class="field-row">
-          <div class="field-header">
-            <span>Sharp Focus Zone Width</span>
-            <span class="field-value" id="ml-frange-val">${s.focusRange.toFixed(2)}m</span>
+          <div class="field-row">
+            <div class="field-header">
+              <span>Sharp Focus Zone Width</span>
+              <span class="field-value" id="ml-frange-val">${s.focusRange.toFixed(2)}m</span>
+            </div>
+            <input type="range" class="studio-slider" id="ml-frange" min="0.2" max="3.5" step="0.05" value="${s.focusRange}" />
           </div>
-          <input type="range" class="studio-slider" id="ml-frange" min="0.2" max="3.5" step="0.05" value="${s.focusRange}" />
         </div>
 
         <div class="divider"></div>
@@ -994,6 +1017,26 @@ export class StudioModals {
     `;
 
     this._bindCloseDrawer();
+
+    const syncBlurUI = () => {
+      const st = this.engine.settings;
+      const isOn = Boolean(st.blurEnabled && st.macroBlur > 0.01);
+      const toggleBtn = this.drawerHost.querySelector('#btn-toggle-blur-effect');
+      const group = this.drawerHost.querySelector('#ml-blur-controls');
+      if (toggleBtn) {
+        toggleBtn.className = isOn ? 'btn-chip-accent' : 'btn-chip-ghost';
+        toggleBtn.textContent = isOn ? 'Blur: ON' : 'Blur: OFF';
+      }
+      if (group) {
+        group.style.opacity = isOn ? '1' : '0.52';
+      }
+    };
+
+    this.drawerHost.querySelector('#btn-toggle-blur-effect').addEventListener('click', () => {
+      const enabled = this.engine.toggleBlurDistance();
+      this.app.toast(`Camera Blur Distance: ${enabled ? 'ON' : 'OFF'}`, 'info');
+      this._renderMacroLensDrawer();
+    });
 
     this.drawerHost.querySelectorAll('[data-scale-preset]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1061,10 +1104,10 @@ export class StudioModals {
         const l = btn.dataset.lens;
         if (l === '105mm') {
           this.engine.setFOV(24);
-          this.engine.updateSettings({ fisheyeStrength: 0, macroBlur: 0.62, focusRange: 0.55 });
+          this.engine.updateSettings({ blurEnabled: true, fisheyeStrength: 0, macroBlur: 0.62, focusRange: 0.55 });
         } else if (l === '50mm') {
           this.engine.setFOV(45);
-          this.engine.updateSettings({ fisheyeStrength: 0, macroBlur: 0.15, focusRange: 1.4 });
+          this.engine.updateSettings({ blurEnabled: true, fisheyeStrength: 0, macroBlur: 0.15, focusRange: 1.4 });
         } else if (l === '24mm') {
           this.engine.setFOV(74);
           this.engine.updateSettings({ fisheyeStrength: 0.08 });
@@ -1091,16 +1134,23 @@ export class StudioModals {
     });
     this.drawerHost.querySelector('#ml-fdist').addEventListener('input', (e) => {
       const v = Number(e.target.value);
+      const nextBlur = this.engine.settings.macroBlur < 0.05 ? 0.45 : this.engine.settings.macroBlur;
       this.engine.updateSettings({
+        blurEnabled: true,
         focusDistance: v,
-        macroBlur: this.engine.settings.macroBlur < 0.05 ? 0.45 : this.engine.settings.macroBlur,
+        macroBlur: nextBlur,
       });
       this.drawerHost.querySelector('#ml-fdist-val').textContent = `${v.toFixed(2)}m`;
+      this.drawerHost.querySelector('#ml-blur-val').textContent = `${Math.round(nextBlur * 100)}%`;
+      const blurSlider = this.drawerHost.querySelector('#ml-blur');
+      if (blurSlider) blurSlider.value = nextBlur;
+      syncBlurUI();
     });
     this.drawerHost.querySelector('#ml-blur').addEventListener('input', (e) => {
       const v = Number(e.target.value);
-      this.engine.updateSettings({ macroBlur: v });
+      this.engine.updateSettings({ blurEnabled: v > 0.01, macroBlur: v });
       this.drawerHost.querySelector('#ml-blur-val').textContent = `${Math.round(v * 100)}%`;
+      syncBlurUI();
     });
     this.drawerHost.querySelector('#ml-frange').addEventListener('input', (e) => {
       const v = Number(e.target.value);
@@ -1115,11 +1165,12 @@ export class StudioModals {
     this.drawerHost.querySelector('#btn-pick-focus').addEventListener('click', () => {
       const next = !this.engine.settings.pickFocusMode;
       this.engine.updateSettings({ pickFocusMode: next });
-      if (next) this.app.toast('Click any point on a giant or prop to lock Macro Focus Distance!', 'info');
+      if (next) this.app.toast('Tap any point on a giant or prop to lock Macro Focus Distance!', 'info');
       this._renderMacroLensDrawer();
     });
     this.drawerHost.querySelector('#btn-ml-reset').addEventListener('click', () => {
       this.engine.updateSettings({
+        blurEnabled: false,
         macroBlur: 0,
         fisheyeStrength: 0,
         scaleHaze: 0,
@@ -1166,12 +1217,26 @@ export class StudioModals {
   }
 
   _renderScenesDrawer() {
-    const activeList = this.scenesTab === 'macro' ? PREMADE_MACRO_SCENES : PREMADE_STANDARD_SCENES;
     const allScenes = [...PREMADE_MACRO_SCENES, ...PREMADE_STANDARD_SCENES];
     const activeScene = allScenes.find((x) => x.id === this.engine.activePremadeSceneId) || null;
+    const q = this.sceneSearch.toLowerCase();
+
+    const activeList =
+      this.scenesTab === 'macro'
+        ? PREMADE_MACRO_SCENES.filter((sc) => {
+            const catOk = this.sceneCategory === 'All' || sc.theme === this.sceneCategory;
+            const textOk =
+              !q ||
+              sc.name.toLowerCase().includes(q) ||
+              sc.desc.toLowerCase().includes(q) ||
+              (sc.theme || '').toLowerCase().includes(q) ||
+              (sc.tags || []).some((t) => t.toLowerCase().includes(q));
+            return catOk && textOk;
+          })
+        : PREMADE_STANDARD_SCENES;
 
     this.drawerHost.innerHTML = `
-      ${this._drawerHeader('Premade Macro & Studio Scenes', ICONS.scenes)}
+      ${this._drawerHeader('Premade Macro & Micro Scenes', ICONS.scenes)}
       <div class="drawer-body">
         <div class="row-actions">
           <button class="btn-secondary" id="btn-scenes-reset-default" style="flex:1;">${ICONS.reset} Reset to Default</button>
@@ -1179,9 +1244,18 @@ export class StudioModals {
         </div>
 
         <div class="tabs-row">
-          <button class="tab-btn ${this.scenesTab === 'macro' ? 'active' : ''}" data-stab="macro">Macro Scenes (${PREMADE_MACRO_SCENES.length})</button>
-          <button class="tab-btn ${this.scenesTab === 'standard' ? 'active' : ''}" data-stab="standard">Studio Scenes (${PREMADE_STANDARD_SCENES.length})</button>
+          <button class="tab-btn ${this.scenesTab === 'macro' ? 'active' : ''}" data-stab="macro">Macro & Micro (${PREMADE_MACRO_SCENES.length})</button>
+          <button class="tab-btn ${this.scenesTab === 'standard' ? 'active' : ''}" data-stab="standard">Studio (${PREMADE_STANDARD_SCENES.length})</button>
         </div>
+
+        ${this.scenesTab === 'macro' ? `
+          <input class="search-input" id="scene-search" placeholder="Search scenes (borrower, palm, shoulder, donut, phone, jar, gulliver, kaiju...)" value="${escapeHtml(this.sceneSearch)}" />
+          <div class="pill-filters">
+            ${MACRO_SCENE_CATEGORIES.map((c) => `
+              <button class="filter-pill ${this.sceneCategory === c ? 'active' : ''}" data-scat="${escapeHtml(c)}">${escapeHtml(c)}</button>
+            `).join('')}
+          </div>
+        ` : ''}
 
         <label class="switch-row" style="padding:2px 0;">
           <div>
@@ -1197,19 +1271,26 @@ export class StudioModals {
           </label>
         ` : ''}
         <div class="divider"></div>
-        <div class="card-grid-2">
-          ${activeList.map((sc) => `
-            <button class="asset-card ${this.engine.activePremadeSceneId === sc.id ? 'active' : ''}" data-load-scene="${sc.id}">
-              <div class="row-between">
-                <div class="asset-card-title">${escapeHtml(sc.name)}</div>
-              </div>
-              <div style="font-size:11px;color:var(--text-secondary);line-height:1.35;">${escapeHtml(sc.desc)}</div>
-              <div class="asset-card-meta">
-                <span class="license-tag" style="background:var(--info-soft);color:var(--info);">${escapeHtml(sc.scaleBadge)}</span>
-              </div>
-            </button>
-          `).join('')}
-        </div>
+        ${activeList.length === 0 ? `
+          <div style="text-align:center;padding:20px 10px;color:var(--text-muted);font-size:12px;">
+            No scenes match "${escapeHtml(this.sceneSearch)}".
+          </div>
+        ` : `
+          <div class="card-grid-2">
+            ${activeList.map((sc) => `
+              <button class="asset-card ${this.engine.activePremadeSceneId === sc.id ? 'active' : ''}" data-load-scene="${sc.id}">
+                <div class="row-between">
+                  <div class="asset-card-title">${escapeHtml(sc.name)}</div>
+                </div>
+                <div style="font-size:11px;color:var(--text-secondary);line-height:1.35;">${escapeHtml(sc.desc)}</div>
+                <div class="asset-card-meta">
+                  <span class="license-tag" style="background:var(--info-soft);color:var(--info);">${escapeHtml(sc.scaleBadge)}</span>
+                  ${sc.theme ? `<span>${escapeHtml(sc.theme.split(' ')[0])}</span>` : ''}
+                </div>
+              </button>
+            `).join('')}
+          </div>
+        `}
       </div>
     `;
     this._bindCloseDrawer();
@@ -1230,6 +1311,19 @@ export class StudioModals {
     this.drawerHost.querySelectorAll('[data-stab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.scenesTab = btn.dataset.stab;
+        this._renderScenesDrawer();
+      });
+    });
+    this.drawerHost.querySelector('#scene-search')?.addEventListener('input', (e) => {
+      this.sceneSearch = e.target.value;
+      this._renderScenesDrawer();
+      const inp = this.drawerHost.querySelector('#scene-search');
+      inp?.focus();
+      inp?.setSelectionRange(inp.value.length, inp.value.length);
+    });
+    this.drawerHost.querySelectorAll('[data-scat]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.sceneCategory = btn.dataset.scat;
         this._renderScenesDrawer();
       });
     });
@@ -1259,6 +1353,7 @@ export class StudioModals {
   // -------------------------------------------------------------------------
   _renderCameraDrawer() {
     const s = this.engine.settings;
+    const blurOn = Boolean(s.blurEnabled && s.macroBlur > 0.01);
     this.drawerHost.innerHTML = `
       ${this._drawerHeader('Camera & Gesture Practice', ICONS.camera)}
       <div class="drawer-body">
@@ -1266,6 +1361,16 @@ export class StudioModals {
           <button class="btn-primary" id="btn-cam-shot" style="flex:1;">${ICONS.camera} Screenshot</button>
           <button class="btn-secondary" id="btn-cam-reset">Reset</button>
           <button class="btn-secondary" id="btn-cam-lock">${s.cameraLocked ? ICONS.lock : ICONS.unlock} ${s.cameraLocked ? 'Unlock' : 'Lock'}</button>
+        </div>
+
+        <div class="row-between" style="padding:8px 10px;border-radius:var(--radius-sm);background:var(--surface-elevated);border:1px solid var(--border-subtle);">
+          <div>
+            <strong style="font-size:12px;">Camera Blur Distance (DoF)</strong>
+            <div style="font-size:10.5px;color:var(--text-muted);">${blurOn ? `Active • Focus ${s.focusDistance.toFixed(2)}m (${Math.round(s.macroBlur * 100)}%)` : 'Off • Full scene sharp'}</div>
+          </div>
+          <button class="${blurOn ? 'btn-chip-accent' : 'btn-chip-ghost'}" id="btn-cam-toggle-blur" type="button">
+            ${blurOn ? 'ON' : 'OFF'}
+          </button>
         </div>
 
         <div class="field-row">
@@ -1318,6 +1423,11 @@ export class StudioModals {
     this.drawerHost.querySelector('#btn-cam-shot').addEventListener('click', () => {
       exportViewportScreenshot(this.engine);
       this.app.toast('Saved viewport screenshot!', 'success');
+    });
+    this.drawerHost.querySelector('#btn-cam-toggle-blur')?.addEventListener('click', () => {
+      const enabled = this.engine.toggleBlurDistance();
+      this.app.toast(`Camera Blur Distance: ${enabled ? 'ON' : 'OFF'}`, 'info');
+      this._renderCameraDrawer();
     });
     this.drawerHost.querySelector('#btn-cam-reset').addEventListener('click', () => {
       this.engine.resetCamera();

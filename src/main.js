@@ -121,7 +121,8 @@ class MacroArtPoserApp {
     const active = this.modals.activeDrawer;
     const s = this.engine.settings;
     const isCompact = this.layout?.profile?.isCompact;
-    const macroActive = s.macroBlur > 0.01 || s.fisheyeStrength > 0.01 || s.scaleHaze > 0.01 || s.fov > 62;
+    const blurActive = Boolean(s.blurEnabled && s.macroBlur > 0.01);
+    const macroActive = blurActive || s.fisheyeStrength > 0.01 || s.scaleHaze > 0.01 || s.fov > 62;
 
     const leftTools = [
       { id: 'models', icon: ICONS.person, label: 'Models', shortLabel: 'Models', title: 'Add Models & Free Open-License Rigs' },
@@ -188,6 +189,7 @@ class MacroArtPoserApp {
     // Sync Right Rail Active States
     document.getElementById('btn-toggle-ik')?.classList.toggle('active', s.showIK);
     document.getElementById('btn-toggle-fk')?.classList.toggle('active', s.showFK);
+    document.getElementById('btn-toggle-dof')?.classList.toggle('active', blurActive);
     document.getElementById('btn-toggle-silhouette')?.classList.toggle('active', s.silhouetteMode);
     document.getElementById('btn-toggle-silhouette-mobile')?.classList.toggle('active', s.silhouetteMode);
   }
@@ -519,6 +521,13 @@ class MacroArtPoserApp {
     });
     document.getElementById('btn-toggle-fk')?.addEventListener('click', () => {
       this.engine.updateSettings({ showFK: !this.engine.settings.showFK });
+    });
+    document.getElementById('btn-toggle-dof')?.addEventListener('click', () => {
+      const enabled = this.engine.toggleBlurDistance();
+      this.toast(`Camera Blur Distance: ${enabled ? 'ON' : 'OFF'}`, 'info');
+      if (this.modals.activeDrawer === 'macroLens' || this.modals.activeDrawer === 'camera') {
+        this.modals.refreshIfOpen();
+      }
     });
     const toggleSilhouette = () => {
       this.engine.updateSettings({ silhouetteMode: !this.engine.settings.silhouetteMode });
