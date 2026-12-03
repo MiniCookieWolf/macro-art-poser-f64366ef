@@ -77,6 +77,7 @@ export class SceneEngine {
       scaleHaze: 0.0,
       scalePreset: 'normal',
       pickFocusMode: false,
+      hideGizmos: false,
     };
 
     // Saved cameras
@@ -455,7 +456,7 @@ export class SceneEngine {
     }
 
     // 2. Check IK Handles first (direct raycast, then forgiving touch radius)
-    if (this.settings.showIK && this.ikMarkers.length > 0) {
+    if (!this.settings.hideGizmos && this.settings.showIK && this.ikMarkers.length > 0) {
       const ikHits = this._raycaster.intersectObjects(this.ikMarkers.map((m) => m.mesh), false);
       if (ikHits.length > 0) {
         const hitMesh = ikHits[0].object;
@@ -473,7 +474,7 @@ export class SceneEngine {
     }
 
     // 3. Check FK Joint Spheres next (direct raycast, then forgiving touch radius)
-    if (this.settings.showFK && this.fkMarkers.length > 0) {
+    if (!this.settings.hideGizmos && this.settings.showFK && this.fkMarkers.length > 0) {
       const fkHits = this._raycaster.intersectObjects(this.fkMarkers.map((m) => m.mesh), false);
       if (fkHits.length > 0) {
         const boneId = fkHits[0].object.userData.boneId;
@@ -491,7 +492,7 @@ export class SceneEngine {
 
     // 4. Check Directional Light Gizmo
     const lightItem = this.items.get('light_main');
-    if (lightItem?.gizmoVisible) {
+    if (!this.settings.hideGizmos && lightItem?.gizmoVisible) {
       const lightHits = this._raycaster.intersectObject(this.lightGizmo, true);
       if (lightHits.length > 0) {
         this.selectItem('light_main');
@@ -560,6 +561,7 @@ export class SceneEngine {
     this.transform.setMode('rotate');
     this.transform.setSpace('local');
     this.transform.attach(bone);
+    this._applyViewportHelperVisibility();
     this._highlightMarkers();
     this._notify();
   }
@@ -578,6 +580,7 @@ export class SceneEngine {
     this.transform.setMode('translate');
     this.transform.setSpace('world');
     this.transform.attach(this._ikProxy);
+    this._applyViewportHelperVisibility();
     this._highlightMarkers();
     this._notify();
   }
@@ -603,15 +606,33 @@ export class SceneEngine {
     this._notify();
   }
 
+  _applyViewportHelperVisibility() {
+    const hideAllGizmos = Boolean(this.settings.hideGizmos);
+    if (hideAllGizmos) {
+      this.helperRoot.visible = false;
+      this.transform.enabled = false;
+      this.transform.getHelper().visible = false;
+      this.lightGizmo.visible = false;
+      return;
+    }
+    this.helperRoot.visible = true;
+    this.transform.enabled = true;
+    this.transform.getHelper().visible = Boolean(this.transform.object);
+    const lightItem = this.items.get('light_main');
+    this.lightGizmo.visible = lightItem ? Boolean(lightItem.gizmoVisible) : true;
+  }
+
   _attachGizmoToSelection() {
     const item = this.getSelectedItem();
     if (!item || item.locked || !item.visible) {
       this.transform.detach();
+      this._applyViewportHelperVisibility();
       return;
     }
     this.transform.setMode(this.transformMode);
     this.transform.setSpace(this.transformMode === 'scale' ? 'local' : 'world');
     this.transform.attach(item.object3D);
+    this._applyViewportHelperVisibility();
   }
 
   _handleGizmoObjectChange() {
@@ -1262,6 +1283,7 @@ export class SceneEngine {
       this.lightGizmo.visible = item.gizmoVisible;
       if (!item.gizmoVisible && this.selectedId === id) this.transform.detach();
       else if (item.gizmoVisible && this.selectedId === id) this._attachGizmoToSelection();
+      this._applyViewportHelperVisibility();
     } else {
       item.visible = !item.visible;
       item.object3D.visible = item.visible;
@@ -1533,6 +1555,7 @@ export class SceneEngine {
       this.settings.rimLightIntensity = 0.35;
       this.hemiLight.intensity = 0.65;
       this.rimLight.intensity = 0.35;
+      this._applyViewportHelperVisibility();
     }
   }
 
@@ -1691,6 +1714,7 @@ export class SceneEngine {
     }
 
     this._updateMarkerPositions();
+    this._applyViewportHelperVisibility();
     this._notify();
   }
 

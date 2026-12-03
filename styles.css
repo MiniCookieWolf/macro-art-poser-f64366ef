@@ -324,7 +324,7 @@ button, input, select {
 
 .hud-top-left {
   left: 12px;
-  max-width: calc(100vw - 390px);
+  max-width: calc(100vw - 526px);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -333,6 +333,13 @@ button, input, select {
 
 .hud-top-right {
   right: 12px;
+}
+
+.hud-top-left,
+.hud-top-right,
+.hud-bottom-left,
+.hud-right-rail {
+  transition: opacity 0.18s ease, visibility 0.18s ease;
 }
 
 .brand-badge {
@@ -418,6 +425,37 @@ button, input, select {
   width: 34px;
   padding: 0;
   justify-content: center;
+}
+
+.split-tool-btn {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.split-tool-btn.active {
+  border-color: rgba(245, 158, 11, 0.45);
+  background: var(--accent-soft);
+}
+
+.split-tool-btn .tool-btn {
+  border: none;
+  border-radius: 0;
+}
+
+.split-tool-btn .split-caret-btn {
+  width: 24px;
+  padding: 0;
+  border-left: 1px solid var(--border-subtle);
+}
+
+.split-tool-btn .split-caret-btn svg {
+  width: 13px;
+  height: 13px;
 }
 
 .tool-btn.danger:hover {
@@ -1458,7 +1496,7 @@ button, input, select {
 [data-layout="tablet-landscape"] .hud-top-left {
   top: calc(10px + var(--safe-top));
   left: calc(10px + var(--safe-left));
-  max-width: calc(100vw - 320px - var(--safe-left) - var(--safe-right));
+  max-width: calc(100vw - 395px - var(--safe-left) - var(--safe-right));
   -webkit-overflow-scrolling: touch;
 }
 
@@ -1723,10 +1761,15 @@ button, input, select {
 }
 
 [data-layout="mobile-portrait"] .hud-top-right .tool-btn {
-  min-width: 38px;
-  min-height: 38px;
+  min-width: 36px;
+  min-height: 36px;
   padding: 0;
   justify-content: center;
+}
+
+[data-layout="mobile-portrait"] .hud-top-right .split-tool-btn .split-caret-btn {
+  min-width: 24px;
+  width: 24px;
 }
 
 [data-layout="mobile-portrait"] .hud-top-right .toolbar-divider {
@@ -1861,7 +1904,7 @@ button, input, select {
 [data-layout="mobile-landscape"] .hud-top-left {
   top: calc(6px + var(--safe-top));
   left: calc(8px + var(--safe-left));
-  max-width: calc(100vw - 270px - var(--safe-left) - var(--safe-right));
+  max-width: calc(100vw - 340px - var(--safe-left) - var(--safe-right));
   padding: 3px 6px;
 }
 
@@ -1931,3 +1974,177 @@ button, input, select {
   font-size: 10px;
 }
 
+/* ==========================================================================
+   Clean View / Toggle Hide UI Restore Pill, Popover Menu & Hide States
+   ========================================================================== */
+
+.ui-restore-bar {
+  position: absolute;
+  top: calc(12px + var(--safe-top));
+  right: calc(12px + var(--safe-right));
+  z-index: 45;
+  display: inline-flex;
+  align-items: center;
+  background: var(--surface-glass);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  box-shadow: var(--shadow-float);
+  overflow: hidden;
+  opacity: 0.62;
+  transition: opacity 0.16s ease, transform 0.14s ease, border-color 0.14s ease;
+}
+
+.ui-restore-bar:hover,
+.ui-restore-bar:focus-within,
+.ui-restore-bar.menu-open {
+  opacity: 1;
+  border-color: var(--accent);
+}
+
+.restore-pill-btn,
+.restore-pill-caret {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.restore-pill-btn {
+  padding: 0 12px 0 14px;
+}
+
+.restore-pill-caret {
+  width: 32px;
+  padding: 0;
+  border-left: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.restore-pill-btn:hover,
+.restore-pill-caret:hover,
+.restore-pill-caret.active {
+  background: var(--surface-hover);
+  color: var(--accent);
+}
+
+.restore-pill-btn svg {
+  width: 15px;
+  height: 15px;
+  color: var(--accent);
+}
+
+.restore-pill-caret svg {
+  width: 14px;
+  height: 14px;
+}
+
+.ui-visibility-menu {
+  position: absolute;
+  top: calc(60px + var(--safe-top));
+  right: calc(12px + var(--safe-right));
+  width: 268px;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - 80px - var(--safe-top) - var(--safe-bottom));
+  overflow-y: auto;
+  z-index: 46;
+  background: var(--surface-glass);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-float);
+  animation: popIn 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.ui-vis-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 11px 14px 9px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.vis-kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+}
+
+.ui-vis-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px 12px;
+}
+
+.ui-vis-row {
+  padding: 4px 0;
+  cursor: pointer;
+}
+
+.ui-vis-row .switch-input {
+  flex-shrink: 0;
+}
+
+.ui-vis-row:has(input:disabled) {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ui-vis-section {
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+[data-touch="true"] .ui-restore-bar {
+  opacity: 0.78;
+}
+
+[data-touch="true"] .restore-pill-btn,
+[data-touch="true"] .restore-pill-caret {
+  height: 40px;
+}
+
+/* Explicit Clean View & Selective Panel Hide States (overrides responsive layout selectors) */
+#app[data-ui-hidden="true"] .hud-top-left,
+#app[data-ui-hidden="true"] .hud-top-right,
+#app[data-ui-hidden="true"] .hud-bottom-left,
+#app[data-ui-hidden="true"] .hud-right-rail,
+#app[data-ui-hidden="true"] .joint-pill,
+#app[data-ui-hidden="true"] .practice-hud,
+#app[data-ui-hidden="true"] .mode-banner,
+#app[data-hide-top="true"] .hud-top-left,
+#app[data-hide-top="true"] .hud-top-right,
+#app[data-hide-bottom="true"] .hud-bottom-left,
+#app[data-hide-rail="true"] .hud-right-rail {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}

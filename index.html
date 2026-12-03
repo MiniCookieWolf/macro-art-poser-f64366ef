@@ -154,6 +154,15 @@
     <!-- Toast Notifications -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
+    <!-- Floating Restore Pill (shown when UI or Top Bar is hidden) -->
+    <div id="ui-restore-bar" class="ui-restore-bar hidden" role="toolbar" aria-label="Show Interface Controls">
+      <button id="btn-show-ui" class="restore-pill-btn" type="button" title="Show UI (U / Tab)"></button>
+      <button id="btn-restore-ui-menu" class="restore-pill-caret" type="button" title="UI Visibility Options" aria-haspopup="true" aria-expanded="false"></button>
+    </div>
+
+    <!-- Hide UI / Selective Visibility Popover Menu -->
+    <div id="ui-visibility-menu" class="ui-visibility-menu hidden" role="menu" aria-label="Hide UI Options"></div>
+
     <!-- Global Drag & Drop Overlay (for .GLB/.VRM/.OBJ/Images/.JSON) -->
     <div id="dropzone-overlay" class="dropzone-overlay hidden">
       <div class="dropzone-box">

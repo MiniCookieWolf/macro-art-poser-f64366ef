@@ -13,6 +13,7 @@ import { MACRO_POSES } from './library/macroPoses.js';
 class MacroArtPoserApp {
   constructor() {
     this.canvas = document.getElementById('webgl-canvas');
+    this.appRootEl = document.getElementById('app');
     this.topLeftEl = document.getElementById('top-left-buttons');
     this.topRightEl = document.getElementById('top-right-buttons');
     this.hierarchyEl = document.getElementById('scene-hierarchy-bar');
@@ -22,6 +23,8 @@ class MacroArtPoserApp {
     this.attachTextEl = document.getElementById('attach-mode-text');
     this.jointPillEl = document.getElementById('joint-inspector-pill');
     this.toastEl = document.getElementById('toast-container');
+    this.uiRestoreBarEl = document.getElementById('ui-restore-bar');
+    this.uiVisMenuEl = document.getElementById('ui-visibility-menu');
 
     this.practice = {
       active: false,
@@ -30,6 +33,16 @@ class MacroArtPoserApp {
       paused: false,
       timerId: null,
     };
+
+    this.uiVisibility = {
+      hideAll: false,
+      hideTop: false,
+      hideBottom: false,
+      hideRail: false,
+      autoHideGizmos: true,
+      menuOpen: false,
+    };
+    this._gizmosWereHiddenBeforeClean = false;
 
     // Detect screen resolution, tablet/mobile vertical layout, and touch input first
     this.layout = new ViewportLayout((profile) => this._handleLayoutChange(profile));
@@ -60,6 +73,7 @@ class MacroArtPoserApp {
     });
 
     this.renderUI();
+    this.syncUiVisibility();
   }
 
   getDefaultStartPose() {
@@ -115,6 +129,9 @@ class MacroArtPoserApp {
     this.renderContextToolbar();
     this.renderAnimationBar();
     this.renderOverlays();
+    if (this.uiVisibility?.menuOpen) {
+      this.renderUiVisibilityMenu();
+    }
   }
 
   renderTopToolbars() {
@@ -163,6 +180,15 @@ class MacroArtPoserApp {
     });
 
     const sel = this.engine.getSelectedItem();
+    const partialHide =
+      !this.uiVisibility?.hideAll &&
+      Boolean(
+        this.uiVisibility?.hideTop ||
+          this.uiVisibility?.hideBottom ||
+          this.uiVisibility?.hideRail ||
+          s.hideGizmos
+      );
+
     this.topRightEl.innerHTML = `
       <button class="tool-btn icon-only" id="btn-undo" type="button" title="Undo (Ctrl+Z)" ${this.engine.canUndo() ? '' : 'disabled'}>${ICONS.undo}</button>
       <button class="tool-btn icon-only" id="btn-redo" type="button" title="Redo (Ctrl+Shift+Z)" ${this.engine.canRedo() ? '' : 'disabled'}>${ICONS.redo}</button>
@@ -170,6 +196,14 @@ class MacroArtPoserApp {
       <button class="tool-btn ${active === 'resetScene' ? 'active' : ''}" id="btn-reset-scene" type="button" title="Reset or Clear Scene">${ICONS.reset}<span class="btn-label">Reset</span></button>
       <button class="tool-btn ${sel?.type === 'model' ? '' : 'hidden'}" id="btn-rig-map" type="button" title="Inspect or Customize Flexible Bone Mapping">${ICONS.bones}<span class="btn-label">Rig Map</span></button>
       <button class="tool-btn ${active === 'saveLoad' ? 'active' : ''}" id="btn-save-load" type="button" title="Save & Load Scene / Export OBJ">${ICONS.save}<span class="btn-label">Save</span></button>
+      <div class="split-tool-btn ${partialHide ? 'active' : ''}">
+        <button class="tool-btn" id="btn-hide-ui" type="button" title="Hide UI for Clear Scene View (U / Tab)">
+          ${ICONS.eyeOff}<span class="btn-label">Hide UI</span>
+        </button>
+        <button class="tool-btn icon-only split-caret-btn ${this.uiVisibility?.menuOpen ? 'active' : ''}" id="btn-hide-ui-menu" type="button" title="UI Visibility Menu" aria-haspopup="true" aria-expanded="${this.uiVisibility?.menuOpen ? 'true' : 'false'}">
+          ${ICONS.chevronDown}
+        </button>
+      </div>
       <button class="tool-btn icon-only ${active === 'settings' ? 'active' : ''}" id="btn-settings" type="button" title="Studio Settings & Layout">${ICONS.settings}</button>
     `;
 
@@ -182,6 +216,11 @@ class MacroArtPoserApp {
     this.topRightEl.querySelector('#btn-save-load')?.addEventListener('click', () =>
       this.modals.openDrawer('saveLoad', { alignRight: true })
     );
+    this.topRightEl.querySelector('#btn-hide-ui')?.addEventListener('click', () => this.toggleHideUI());
+    this.topRightEl.querySelector('#btn-hide-ui-menu')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleUiVisibilityMenu();
+    });
     this.topRightEl.querySelector('#btn-settings')?.addEventListener('click', () =>
       this.modals.openDrawer('settings', { alignRight: true })
     );
@@ -507,10 +546,243 @@ class MacroArtPoserApp {
   }
 
   // =========================================================================
+  // Clean View / Toggle Hide UI & Visibility Menu
+  // =========================================================================
+
+  toggleHideUI(forceState = null, { keepMenu = false } = {}) {
+    const next = typeof forceState === 'boolean' ? forceState : !this.uiVisibility.hideAll;
+    this.uiVisibility.hideAll = next;
+    if (!keepMenu) {
+      this.uiVisibility.menuOpen = false;
+    }
+
+    if (next) {
+      this.modals.closeDrawer();
+      document.getElementById('hud-right-rail')?.classList.remove('views-open');
+      this._gizmosWereHiddenBeforeClean = Boolean(this.engine.settings.hideGizmos);
+      if (this.uiVisibility.autoHideGizmos && !this.engine.settings.hideGizmos) {
+        this.engine.updateSettings({ hideGizmos: true });
+      }
+      if (!keepMenu) {
+        this.toast('UI Hidden — click Show UI or press U / Tab to restore', 'info');
+      }
+    } else if (this.uiVisibility.autoHideGizmos) {
+      this.engine.updateSettings({ hideGizmos: this._gizmosWereHiddenBeforeClean });
+    }
+
+    this.syncUiVisibility();
+  }
+
+  toggleUiVisibilityMenu(forceOpen = null) {
+    const next = typeof forceOpen === 'boolean' ? forceOpen : !this.uiVisibility.menuOpen;
+    this.uiVisibility.menuOpen = next;
+    if (next) {
+      document.getElementById('hud-right-rail')?.classList.remove('views-open');
+      this.renderUiVisibilityMenu();
+    }
+    this.syncUiVisibility();
+  }
+
+  resetUiVisibility() {
+    this.uiVisibility.hideAll = false;
+    this.uiVisibility.hideTop = false;
+    this.uiVisibility.hideBottom = false;
+    this.uiVisibility.hideRail = false;
+    this.uiVisibility.autoHideGizmos = true;
+    this.uiVisibility.menuOpen = false;
+    this._gizmosWereHiddenBeforeClean = false;
+    this.engine.updateSettings({ hideGizmos: false, showGrid: true });
+    this.syncUiVisibility();
+    this.toast('All UI & 3D helpers restored', 'info');
+  }
+
+  syncUiVisibility() {
+    const v = this.uiVisibility;
+    if (this.appRootEl) {
+      this.appRootEl.setAttribute('data-ui-hidden', String(Boolean(v.hideAll)));
+      this.appRootEl.setAttribute('data-hide-top', String(Boolean(v.hideTop)));
+      this.appRootEl.setAttribute('data-hide-bottom', String(Boolean(v.hideBottom)));
+      this.appRootEl.setAttribute('data-hide-rail', String(Boolean(v.hideRail)));
+    }
+
+    const showRestoreBar = Boolean(v.hideAll || v.hideTop);
+    if (this.uiRestoreBarEl) {
+      this.uiRestoreBarEl.classList.toggle('hidden', !showRestoreBar);
+      this.uiRestoreBarEl.classList.toggle('menu-open', Boolean(v.menuOpen));
+    }
+
+    const btnShowUi = document.getElementById('btn-show-ui');
+    const nextShowLabel = v.hideAll ? 'Show UI' : 'Show Top Bar';
+    if (btnShowUi && btnShowUi.dataset.label !== nextShowLabel) {
+      btnShowUi.dataset.label = nextShowLabel;
+      btnShowUi.innerHTML = `${ICONS.eye}<span>${nextShowLabel}</span>`;
+    }
+
+    const btnRestoreMenu = document.getElementById('btn-restore-ui-menu');
+    if (btnRestoreMenu) {
+      if (!btnRestoreMenu.dataset.ready) {
+        btnRestoreMenu.dataset.ready = '1';
+        btnRestoreMenu.innerHTML = ICONS.chevronDown;
+      }
+      btnRestoreMenu.classList.toggle('active', Boolean(v.menuOpen));
+      btnRestoreMenu.setAttribute('aria-expanded', v.menuOpen ? 'true' : 'false');
+    }
+
+    const btnHideMenu = document.getElementById('btn-hide-ui-menu');
+    if (btnHideMenu) {
+      btnHideMenu.classList.toggle('active', Boolean(v.menuOpen));
+      btnHideMenu.setAttribute('aria-expanded', v.menuOpen ? 'true' : 'false');
+    }
+
+    if (this.uiVisMenuEl) {
+      this.uiVisMenuEl.classList.toggle('hidden', !v.menuOpen);
+      if (v.menuOpen) {
+        this.renderUiVisibilityMenu();
+      }
+    }
+  }
+
+  renderUiVisibilityMenu() {
+    if (!this.uiVisMenuEl) return;
+    const s = this.engine.settings;
+    const v = this.uiVisibility;
+
+    this.uiVisMenuEl.innerHTML = `
+      <div class="ui-vis-header">
+        <span>View & Hide UI</span>
+        <span class="vis-kbd">U / Tab</span>
+      </div>
+      <div class="ui-vis-body">
+        <label class="switch-row ui-vis-row">
+          <div>
+            <strong>Hide All UI (Clean View)</strong>
+            <small>Hide panels for a clear scene view</small>
+          </div>
+          <input type="checkbox" class="switch-input" id="chk-vis-hide-all" ${v.hideAll ? 'checked' : ''} />
+        </label>
+
+        <label class="switch-row ui-vis-row">
+          <div>
+            <strong>Hide 3D Gizmos & Handles</strong>
+            <small>Hide transform rings, FK, IK & light arrows</small>
+          </div>
+          <input type="checkbox" class="switch-input" id="chk-vis-hide-gizmos" ${s.hideGizmos ? 'checked' : ''} />
+        </label>
+
+        <label class="switch-row ui-vis-row">
+          <div>
+            <strong>Hide Floor Grid</strong>
+            <small>Clean seamless studio backdrop</small>
+          </div>
+          <input type="checkbox" class="switch-input" id="chk-vis-hide-grid" ${!s.showGrid ? 'checked' : ''} />
+        </label>
+
+        <div class="ui-vis-section">Panels</div>
+
+        <label class="switch-row ui-vis-row">
+          <div>
+            <strong>Hide Top Toolbars</strong>
+            <small>Keeps compact Show UI button</small>
+          </div>
+          <input type="checkbox" class="switch-input" id="chk-vis-hide-top" ${v.hideTop ? 'checked' : ''} ${v.hideAll ? 'disabled' : ''} />
+        </label>
+
+        <label class="switch-row ui-vis-row">
+          <div>
+            <strong>Hide Bottom Object Bar</strong>
+            <small>Scene items & context actions</small>
+          </div>
+          <input type="checkbox" class="switch-input" id="chk-vis-hide-bottom" ${v.hideBottom ? 'checked' : ''} ${v.hideAll ? 'disabled' : ''} />
+        </label>
+
+        <label class="switch-row ui-vis-row">
+          <div>
+            <strong>Hide Right Camera Rail</strong>
+            <small>Quick camera views, IK/FK & DoF</small>
+          </div>
+          <input type="checkbox" class="switch-input" id="chk-vis-hide-rail" ${v.hideRail ? 'checked' : ''} ${v.hideAll ? 'disabled' : ''} />
+        </label>
+
+        <div class="divider"></div>
+        <button class="btn-secondary" id="btn-vis-show-all" type="button" style="width:100%;">
+          ${ICONS.eye} Show All UI & Helpers
+        </button>
+      </div>
+    `;
+
+    this.uiVisMenuEl.querySelector('#chk-vis-hide-all')?.addEventListener('change', (e) => {
+      this.toggleHideUI(e.target.checked, { keepMenu: true });
+    });
+
+    this.uiVisMenuEl.querySelector('#chk-vis-hide-gizmos')?.addEventListener('change', (e) => {
+      const checked = e.target.checked;
+      if (this.uiVisibility.hideAll) {
+        this.uiVisibility.autoHideGizmos = checked;
+      }
+      this.engine.updateSettings({ hideGizmos: checked });
+    });
+
+    this.uiVisMenuEl.querySelector('#chk-vis-hide-grid')?.addEventListener('change', (e) => {
+      this.engine.updateSettings({ showGrid: !e.target.checked });
+    });
+
+    this.uiVisMenuEl.querySelector('#chk-vis-hide-top')?.addEventListener('change', (e) => {
+      this.uiVisibility.hideTop = e.target.checked;
+      this.syncUiVisibility();
+      this.renderTopToolbars();
+    });
+
+    this.uiVisMenuEl.querySelector('#chk-vis-hide-bottom')?.addEventListener('change', (e) => {
+      this.uiVisibility.hideBottom = e.target.checked;
+      this.syncUiVisibility();
+      this.renderTopToolbars();
+    });
+
+    this.uiVisMenuEl.querySelector('#chk-vis-hide-rail')?.addEventListener('change', (e) => {
+      this.uiVisibility.hideRail = e.target.checked;
+      this.syncUiVisibility();
+      this.renderTopToolbars();
+    });
+
+    this.uiVisMenuEl.querySelector('#btn-vis-show-all')?.addEventListener('click', () => {
+      this.resetUiVisibility();
+    });
+  }
+
+  // =========================================================================
   // Static Controls, File Uploads, Drag & Drop, Keyboard Shortcuts
   // =========================================================================
 
   _initStaticControls() {
+    // Floating Restore UI Pill & Visibility Menu Outside-Click
+    document.getElementById('btn-show-ui')?.addEventListener('click', () => {
+      if (this.uiVisibility.hideAll) {
+        this.toggleHideUI(false);
+      } else {
+        this.uiVisibility.hideTop = false;
+        this.uiVisibility.menuOpen = false;
+        this.syncUiVisibility();
+        this.renderTopToolbars();
+      }
+    });
+    document.getElementById('btn-restore-ui-menu')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleUiVisibilityMenu();
+    });
+    this.uiVisMenuEl?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.uiVisMenuEl?.addEventListener('click', (e) => e.stopPropagation());
+    document.addEventListener('pointerdown', (e) => {
+      if (
+        this.uiVisibility.menuOpen &&
+        !e.target.closest('#ui-visibility-menu') &&
+        !e.target.closest('#btn-hide-ui-menu') &&
+        !e.target.closest('#btn-hide-ui') &&
+        !e.target.closest('#ui-restore-bar')
+      ) {
+        this.toggleUiVisibilityMenu(false);
+      }
+    });
+
     // Right Quick-View Rail
     const rightRail = document.getElementById('hud-right-rail');
     document.getElementById('btn-toggle-rail-views')?.addEventListener('click', (e) => {
@@ -546,6 +818,7 @@ class MacroArtPoserApp {
     });
     this.canvas.addEventListener('pointerdown', () => {
       rightRail?.classList.remove('views-open');
+      if (this.uiVisibility.menuOpen) this.toggleUiVisibilityMenu(false);
     });
 
     // Joint Inspector Pill
@@ -783,12 +1056,22 @@ class MacroArtPoserApp {
         return;
       }
 
+      if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (!this.modals.activeModal) {
+          e.preventDefault();
+          this.toggleHideUI();
+          return;
+        }
+      }
+
       if (key === 'escape') {
         if (this.engine.attachMode.active) this.engine.cancelAttachMode();
         else if (this.engine.settings.pickFocusMode) this.engine.updateSettings({ pickFocusMode: false });
+        else if (this.uiVisibility.menuOpen) this.toggleUiVisibilityMenu(false);
         else if (this.modals.activeModal) this.modals.closeModal();
         else if (this.engine.selectedJoint || this.engine.selectedIK) this.engine.deselectSubControl();
         else if (this.modals.activeDrawer) this.modals.closeDrawer();
+        else if (this.uiVisibility.hideAll) this.toggleHideUI(false);
         return;
       }
 
@@ -799,6 +1082,7 @@ class MacroArtPoserApp {
       }
 
       switch (key) {
+        case 'u': this.toggleHideUI(); break;
         case 'g': this.engine.setTransformMode('translate'); break;
         case 'r': this.engine.setTransformMode('rotate'); break;
         case 's': this.engine.setTransformMode('scale'); break;
