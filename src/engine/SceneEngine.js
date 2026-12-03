@@ -109,7 +109,12 @@ export class SceneEngine {
     this._raycaster = new THREE.Raycaster();
     this._pointer = new THREE.Vector2();
     this._pointerDownPos = { x: 0, y: 0 };
+    this._activePointers = new Set();
+    this._hadMultiTouch = false;
     this._isDraggingGizmo = false;
+    this._markerBaseScale = 1.0;
+    this.viewportProfile = null;
+    this.activePremadeSceneId = null;
     this._ikProxy = new THREE.Object3D();
     this._ikProxy.name = 'IKProxy';
 
@@ -267,13 +272,42 @@ export class SceneEngine {
     this.depthPreviewMat = createLinearDepthMaterial(this.settings.depthNear, this.settings.depthFar);
   }
 
+  _getDefaultStudioCamera() {
+    const aspect = this.camera?.aspect || window.innerWidth / Math.max(1, window.innerHeight);
+    if (aspect < 0.85) {
+      // Portrait phone / tablet: pull camera back so full figure + arms fit comfortably
+      // and sit centered in the visible area above the bottom dock.
+      const distScale = Math.min(1.62, 0.92 / Math.max(0.38, aspect));
+      return {
+        pos: [2.1 * distScale, 1.48 * Math.min(1.25, distScale), 3.1 * distScale],
+        target: [0, 0.82, 0],
+        fov: 44,
+      };
+    }
+    return {
+      pos: [2.1, 1.55, 3.1],
+      target: [0, 0.95, 0],
+      fov: 42,
+    };
+  }
+
   _initControls() {
+    const defCam = this._getDefaultStudioCamera();
+    this.camera.position.fromArray(defCam.pos);
+    this.camera.fov = defCam.fov;
+    this.settings.fov = defCam.fov;
+    this.camera.updateProjectionMatrix();
+
     this.orbit = new OrbitControls(this.camera, this.canvas);
     this.orbit.enableDamping = true;
     this.orbit.dampingFactor = 0.075;
-    this.orbit.target.set(0, 0.95, 0);
+    this.orbit.target.fromArray(defCam.target);
     this.orbit.minDistance = 0.14;
     this.orbit.maxDistance = 24;
+    this.orbit.touches = {
+      ONE: THREE.TOUCH.ROTATE,
+      TWO: THREE.TOUCH.DOLLY_PAN,
+    };
     this.orbit.update();
 
     this.transform = new TransformControls(this.camera, this.canvas);
@@ -299,15 +333,53 @@ export class SceneEngine {
     window.addEventListener('resize', () => this.resize());
 
     this.canvas.addEventListener('pointerdown', (e) => {
-      this._pointerDownPos = { x: e.clientX, y: e.clientY };
+      this._activePointers.add(e.pointerId);
+      if (this._activePointers.size > 1) {
+        this._hadMultiTouch = true;
+      } else {
+        this._hadMultiTouch = false;
+        this._pointerDownPos = { x: e.clientX, y: e.clientY };
+      }
     });
 
+    const clearPointer = (e) => {
+      this._activePointers.delete(e.pointerId);
+      if (this._activePointers.size === 0) {
+        // Reset multi-touch flag on next tick so pointerup below sees it
+        setTimeout(() => {
+          this._hadMultiTouch = false;
+        }, 0);
+      }
+    };
+
     this.canvas.addEventListener('pointerup', (e) => {
-      if (e.button !== 0 || this._isDraggingGizmo) return;
+      const wasMultiTouch = this._hadMultiTouch || this._activePointers.size > 1;
+      clearPointer(e);
+      if (wasMultiTouch || this._isDraggingGizmo) return;
+      if (e.pointerType !== 'touch' && e.button !== 0) return;
       const dist = Math.hypot(e.clientX - this._pointerDownPos.x, e.clientY - this._pointerDownPos.y);
-      if (dist > 6) return; // Was an orbit drag, not a click
+      const maxSlop = e.pointerType === 'touch' ? 14 : 6;
+      if (dist > maxSlop) return; // Was an orbit drag, not a tap/click
       this._handleViewportClick(e);
     });
+
+    this.canvas.addEventListener('pointercancel', clearPointer);
+  }
+
+  applyViewportProfile(profile) {
+    if (!profile) return;
+    this.viewportProfile = profile;
+    const gizmoSize = profile.isTouch
+      ? profile.isMobile
+        ? 1.12
+        : 0.96
+      : 0.78;
+    this.transform.setSize(gizmoSize);
+    this.orbit.rotateSpeed = profile.isTouch ? 0.78 : 1.0;
+    this.orbit.panSpeed = profile.isTouch ? 0.85 : 1.0;
+    this._markerBaseScale = profile.isTouch ? (profile.isMobile ? 1.38 : 1.24) : 1.0;
+    this._highlightMarkers();
+    this.resize();
   }
 
   resize() {
@@ -328,8 +400,30 @@ export class SceneEngine {
   // Selection, Raycasting & FK/IK Gizmo Interaction
   // =========================================================================
 
+  _findClosestMarkerInScreenSpace(markers, clientX, clientY, rect, maxRadiusPx) {
+    let best = null;
+    let bestDist = maxRadiusPx;
+    const proj = new THREE.Vector3();
+
+    for (const m of markers) {
+      if (!m.mesh.visible) continue;
+      m.mesh.getWorldPosition(proj);
+      proj.project(this.camera);
+      if (proj.z < -1 || proj.z > 1) continue;
+      const sx = rect.left + (proj.x * 0.5 + 0.5) * rect.width;
+      const sy = rect.top + (-proj.y * 0.5 + 0.5) * rect.height;
+      const d = Math.hypot(clientX - sx, clientY - sy);
+      if (d < bestDist) {
+        bestDist = d;
+        best = m;
+      }
+    }
+    return best;
+  }
+
   _handleViewportClick(e) {
     const rect = this.canvas.getBoundingClientRect();
+    const isTouchTap = e.pointerType === 'touch' || Boolean(this.viewportProfile?.isTouch);
     this._pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     this._pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     this._raycaster.setFromCamera(this._pointer, this.camera);
@@ -353,11 +447,11 @@ export class SceneEngine {
 
     // 1. Attach-to-Joint Mode takes priority
     if (this.attachMode.active) {
-      this._handleAttachClick();
+      this._handleAttachClick(e, rect, isTouchTap);
       return;
     }
 
-    // 2. Check IK Handles first
+    // 2. Check IK Handles first (direct raycast, then forgiving touch radius)
     if (this.settings.showIK && this.ikMarkers.length > 0) {
       const ikHits = this._raycaster.intersectObjects(this.ikMarkers.map((m) => m.mesh), false);
       if (ikHits.length > 0) {
@@ -366,15 +460,29 @@ export class SceneEngine {
         this.selectIKHandle(chainKey);
         return;
       }
+      if (isTouchTap) {
+        const nearIK = this._findClosestMarkerInScreenSpace(this.ikMarkers, e.clientX, e.clientY, rect, 32);
+        if (nearIK) {
+          this.selectIKHandle(nearIK.chainKey);
+          return;
+        }
+      }
     }
 
-    // 3. Check FK Joint Spheres next
+    // 3. Check FK Joint Spheres next (direct raycast, then forgiving touch radius)
     if (this.settings.showFK && this.fkMarkers.length > 0) {
       const fkHits = this._raycaster.intersectObjects(this.fkMarkers.map((m) => m.mesh), false);
       if (fkHits.length > 0) {
         const boneId = fkHits[0].object.userData.boneId;
         this.selectJoint(boneId);
         return;
+      }
+      if (isTouchTap) {
+        const nearFK = this._findClosestMarkerInScreenSpace(this.fkMarkers, e.clientX, e.clientY, rect, 26);
+        if (nearFK) {
+          this.selectJoint(nearFK.boneId);
+          return;
+        }
       }
     }
 
@@ -648,15 +756,16 @@ export class SceneEngine {
   }
 
   _highlightMarkers() {
+    const base = this._markerBaseScale || 1.0;
     for (const m of this.fkMarkers) {
       const isSel = m.boneId === this.selectedJoint;
       m.mesh.material.color.setHex(isSel ? 0xffffff : m.mesh.userData.baseColor);
-      m.mesh.scale.setScalar(isSel ? 1.45 : 1.0);
+      m.mesh.scale.setScalar((isSel ? 1.45 : 1.0) * base);
     }
     for (const m of this.ikMarkers) {
       const isSel = m.chainKey === this.selectedIK;
       m.mesh.material.color.setHex(isSel ? 0xffffff : m.mesh.userData.baseColor);
-      m.mesh.scale.setScalar(isSel ? 1.35 : 1.0);
+      m.mesh.scale.setScalar((isSel ? 1.35 : 1.0) * base);
     }
   }
 
@@ -988,7 +1097,7 @@ export class SceneEngine {
     }
   }
 
-  _handleAttachClick() {
+  _handleAttachClick(e = null, rect = null, isTouchTap = false) {
     // Step 2: If a model is already chosen, check pink joint spheres
     if (this.attachMode.targetModelId) {
       const fkHits = this._raycaster.intersectObjects(this.fkMarkers.map((m) => m.mesh), false);
@@ -997,6 +1106,14 @@ export class SceneEngine {
         this.attachPropToJoint(this.attachMode.propId, this.attachMode.targetModelId, boneId);
         this.cancelAttachMode();
         return;
+      }
+      if (isTouchTap && e && rect) {
+        const nearFK = this._findClosestMarkerInScreenSpace(this.fkMarkers, e.clientX, e.clientY, rect, 28);
+        if (nearFK) {
+          this.attachPropToJoint(this.attachMode.propId, this.attachMode.targetModelId, nearFK.boneId);
+          this.cancelAttachMode();
+          return;
+        }
       }
     }
 
@@ -1333,23 +1450,106 @@ export class SceneEngine {
     if (view === 'side') this.camera.position.set(t.x + dist, t.y, t.z);
     if (view === 'top') this.camera.position.set(t.x, t.y + dist, t.z + 0.01);
     if (view === 'threequarter') {
-      this.orbit.target.set(0, 0.95, 0);
-      this.camera.position.set(2.1, 1.55, 3.1);
+      const defCam = this._getDefaultStudioCamera();
+      this.orbit.target.fromArray(defCam.target);
+      this.camera.position.fromArray(defCam.pos);
     }
     this.orbit.update();
   }
 
   resetCamera() {
-    this.orbit.target.set(0, 0.95, 0);
-    this.camera.position.set(2.1, 1.55, 3.1);
-    this.setFOV(42);
+    const defCam = this._getDefaultStudioCamera();
+    this.orbit.target.fromArray(defCam.target);
+    this.camera.position.fromArray(defCam.pos);
+    this.setFOV(defCam.fov);
     this.updateSettings({
       macroBlur: 0,
       fisheyeStrength: 0,
       scaleHaze: 0,
       scalePreset: 'normal',
+      focusDistance: 1.45,
+      focusRange: 1.15,
+      cameraLocked: false,
+      pickFocusMode: false,
     });
     this.orbit.update();
+  }
+
+  /**
+   * Remove all models, props, reference images, and groups without pushing
+   * per-item undo entries. Optionally resets studio lighting to defaults.
+   */
+  clearSceneItems({ resetLight = false } = {}) {
+    if (this.attachMode.active) {
+      this._setModelCyanHighlight(false);
+      this.attachMode = { active: false, propId: null, targetModelId: null };
+    }
+    if (this.activeAnim.clipId) {
+      this.activeAnim.playing = false;
+      this.activeAnim.clipId = null;
+      this.activeAnim.modelId = null;
+    }
+
+    this.transform.detach();
+    this.selectedId = null;
+    this.selectedJoint = null;
+    this.selectedIK = null;
+    this._clearMarkers();
+
+    for (const [id, item] of Array.from(this.items.entries())) {
+      if (id === 'light_main') continue;
+      item.object3D.parent?.remove(item.object3D);
+      this.items.delete(id);
+    }
+
+    if (resetLight) {
+      const lightItem = this.items.get('light_main');
+      if (lightItem) {
+        this.dirLightRig.position.set(2.4, 3.8, 2.6);
+        this.dirLightTarget.position.set(0, 0.85, 0);
+        this.dirLightRig.lookAt(this.dirLightTarget.position);
+        lightItem.intensity = 1.65;
+        this.dirLight.intensity = 1.65;
+        lightItem.color = '#fffbeb';
+        this.dirLight.color.set('#fffbeb');
+        lightItem.gizmoVisible = true;
+        this.lightGizmo.visible = true;
+        lightItem.locked = false;
+      }
+      this.settings.ambientIntensity = 0.65;
+      this.settings.rimLightIntensity = 0.35;
+      this.hemiLight.intensity = 0.65;
+      this.rimLight.intensity = 0.35;
+    }
+  }
+
+  /**
+   * Reset the entire scene cleanly (undoable in a single history step).
+   * - empty: false -> resets to default studio mannequin + default lighting + default camera
+   * - empty: true  -> clears all figures/props/images to an empty stage + default lighting + default camera
+   */
+  resetScene({ empty = false, defaultPose = null, defaultPreset = 'mannequin', recordHistory = true } = {}) {
+    const prevRestoring = this._isRestoringHistory;
+    this._isRestoringHistory = true;
+
+    this.activePremadeSceneId = null;
+    this.clearSceneItems({ resetLight: true });
+    this.resetCamera();
+
+    if (!empty) {
+      this.addProceduralModel(defaultPreset, {
+        position: [0, 0, 0],
+        pose: defaultPose,
+        select: true,
+        recordHistory: false,
+      });
+    }
+
+    this._isRestoringHistory = prevRestoring;
+    if (recordHistory) {
+      this.pushHistory(empty ? 'Clear Scene' : 'Reset Scene');
+    }
+    this._notify();
   }
 
   /**

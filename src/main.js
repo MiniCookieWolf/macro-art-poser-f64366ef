@@ -1,5 +1,6 @@
 import { SceneEngine } from './engine/SceneEngine.js';
 import { StudioModals } from './ui/Modals.js';
+import { ViewportLayout } from './ui/ViewportLayout.js';
 import { ICONS } from './ui/icons.js';
 import { BONE_LABELS } from './rig/unifiedRig.js';
 import { syncRigToCanonicalPose, getRigMappingSummary } from './rig/boneMapper.js';
@@ -30,6 +31,9 @@ class MacroArtPoserApp {
       timerId: null,
     };
 
+    // Detect screen resolution, tablet/mobile vertical layout, and touch input first
+    this.layout = new ViewportLayout((profile) => this._handleLayoutChange(profile));
+
     this.engine = new SceneEngine(this.canvas, {
       onStateChange: () => this.renderUI(),
       onAnimTick: (t, dur) => this._updateAnimReadout(t, dur),
@@ -39,6 +43,7 @@ class MacroArtPoserApp {
       },
     });
 
+    this.engine.applyViewportProfile(this.layout.profile);
     this.modals = new StudioModals(this);
 
     this._initStaticControls();
@@ -47,15 +52,45 @@ class MacroArtPoserApp {
     this._initKeyboardShortcuts();
 
     // Load default starting figure in a natural studio stance (just like PoseMy.Art!)
-    const startPose = BUILTIN_POSES.find((p) => p.id === 'pose_relaxed_stand')?.pose;
     this.engine.addProceduralModel('mannequin', {
       position: [0, 0, 0],
-      pose: startPose,
+      pose: this.getDefaultStartPose(),
       select: true,
       recordHistory: true,
     });
 
     this.renderUI();
+  }
+
+  getDefaultStartPose() {
+    return BUILTIN_POSES.find((p) => p.id === 'pose_relaxed_stand')?.pose || null;
+  }
+
+  resetSceneToDefault({ empty = false } = {}) {
+    if (this.practice.active) this.stopGesturePractice();
+    this.engine.resetScene({
+      empty,
+      defaultPose: this.getDefaultStartPose(),
+      defaultPreset: 'mannequin',
+      recordHistory: true,
+    });
+    this.toast(
+      empty
+        ? 'Cleared scene to empty stage (Undo available)'
+        : 'Scene reset to default studio (Undo available)',
+      'success'
+    );
+  }
+
+  _handleLayoutChange(profile) {
+    this.engine?.applyViewportProfile(profile);
+    document.getElementById('hud-right-rail')?.classList.remove('views-open');
+    this.renderTopToolbars();
+    if (this.modals?.activeDrawer === 'export') {
+      this.modals._syncCropBoxToOptions();
+    } else if (this.modals?.activeDrawer === 'settings') {
+      this.modals.refreshIfOpen();
+    }
   }
 
   toast(message, type = 'info') {
@@ -85,19 +120,20 @@ class MacroArtPoserApp {
   renderTopToolbars() {
     const active = this.modals.activeDrawer;
     const s = this.engine.settings;
+    const isCompact = this.layout?.profile?.isCompact;
     const macroActive = s.macroBlur > 0.01 || s.fisheyeStrength > 0.01 || s.scaleHaze > 0.01 || s.fov > 62;
 
     const leftTools = [
-      { id: 'models', icon: ICONS.person, label: 'Models', title: 'Add Models & Free Open-License Rigs' },
-      { id: 'props', icon: ICONS.cube, label: 'Props', title: 'Add 3D Props or Upload .OBJ/.GLB' },
-      { id: 'scenes', icon: ICONS.scenes, label: 'Macro Scenes', title: 'Premade Macro & Studio Scenes' },
-      { id: 'macroPoses', icon: ICONS.giant, label: 'Macro Poses', title: 'Macro Poses Library (Giants, Kaiju, Pickup, Sleeping)' },
-      { id: 'poses', icon: ICONS.poses, label: 'Pose Library', title: 'Standard Poses, My Custom Pose Library & Animations' },
-      { id: 'macroLens', icon: ICONS.lens, label: 'Macro Lens', title: 'Macro Scale, Depth of Field Blur, Wide & Fisheye POV', badge: macroActive },
-      { id: 'analyzer', icon: ICONS.scan, label: 'Analyze Photo', title: 'Analyze Pose from Photo, Picture or Artwork (AI)', highlight: true },
-      { id: 'addImage', icon: ICONS.image, label: 'Image', title: 'Add 2D Reference Image Plane into 3D Scene' },
-      { id: 'camera', icon: ICONS.camera, label: 'Camera', title: 'Camera FOV, Saved Positions & Gesture Practice' },
-      { id: 'export', icon: ICONS.export, label: 'Export', title: 'Export PNG, Depth, Normal, Canny, OpenPose, OBJ/GLB' },
+      { id: 'models', icon: ICONS.person, label: 'Models', shortLabel: 'Models', title: 'Add Models & Free Open-License Rigs' },
+      { id: 'props', icon: ICONS.cube, label: 'Props', shortLabel: 'Props', title: 'Add 3D Props or Upload .OBJ/.GLB' },
+      { id: 'scenes', icon: ICONS.scenes, label: 'Macro Scenes', shortLabel: 'Scenes', title: 'Premade Macro & Studio Scenes' },
+      { id: 'macroPoses', icon: ICONS.giant, label: 'Macro Poses', shortLabel: 'Macro', title: 'Macro Poses Library (Giants, Kaiju, Pickup, Sleeping)' },
+      { id: 'poses', icon: ICONS.poses, label: 'Pose Library', shortLabel: 'Poses', title: 'Standard Poses, My Custom Pose Library & Animations' },
+      { id: 'macroLens', icon: ICONS.lens, label: 'Macro Lens', shortLabel: 'Lens', title: 'Macro Scale, Depth of Field Blur, Wide & Fisheye POV', badge: macroActive },
+      { id: 'analyzer', icon: ICONS.scan, label: 'Analyze Photo', shortLabel: 'AI Pose', title: 'Analyze Pose from Photo, Picture or Artwork (AI)', highlight: true },
+      { id: 'addImage', icon: ICONS.image, label: 'Image', shortLabel: 'Image', title: 'Add 2D Reference Image Plane into 3D Scene' },
+      { id: 'camera', icon: ICONS.camera, label: 'Camera', shortLabel: 'Camera', title: 'Camera FOV, Saved Positions & Gesture Practice' },
+      { id: 'export', icon: ICONS.export, label: 'Export', shortLabel: 'Export', title: 'Export PNG, Depth, Normal, Canny, OpenPose, OBJ/GLB' },
     ];
 
     this.topLeftEl.innerHTML = leftTools
@@ -105,7 +141,7 @@ class MacroArtPoserApp {
         (t) => `
         <button class="tool-btn ${active === t.id ? 'active' : ''} ${t.highlight ? 'highlight' : ''} ${t.badge && active !== t.id ? 'active' : ''}"
           data-top-tool="${t.id}" type="button" title="${t.title}">
-          ${t.icon}<span class="btn-label">${t.label}</span>
+          ${t.icon}<span class="btn-label">${isCompact ? t.shortLabel : t.label}</span>
         </button>`
       )
       .join('');
@@ -130,13 +166,17 @@ class MacroArtPoserApp {
       <button class="tool-btn icon-only" id="btn-undo" type="button" title="Undo (Ctrl+Z)" ${this.engine.canUndo() ? '' : 'disabled'}>${ICONS.undo}</button>
       <button class="tool-btn icon-only" id="btn-redo" type="button" title="Redo (Ctrl+Shift+Z)" ${this.engine.canRedo() ? '' : 'disabled'}>${ICONS.redo}</button>
       <div class="toolbar-divider"></div>
+      <button class="tool-btn ${active === 'resetScene' ? 'active' : ''}" id="btn-reset-scene" type="button" title="Reset or Clear Scene">${ICONS.reset}<span class="btn-label">Reset</span></button>
       <button class="tool-btn ${sel?.type === 'model' ? '' : 'hidden'}" id="btn-rig-map" type="button" title="Inspect or Customize Flexible Bone Mapping">${ICONS.bones}<span class="btn-label">Rig Map</span></button>
       <button class="tool-btn ${active === 'saveLoad' ? 'active' : ''}" id="btn-save-load" type="button" title="Save & Load Scene / Export OBJ">${ICONS.save}<span class="btn-label">Save</span></button>
-      <button class="tool-btn icon-only ${active === 'settings' ? 'active' : ''}" id="btn-settings" type="button" title="Studio Settings & Shortcuts">${ICONS.settings}</button>
+      <button class="tool-btn icon-only ${active === 'settings' ? 'active' : ''}" id="btn-settings" type="button" title="Studio Settings & Layout">${ICONS.settings}</button>
     `;
 
     this.topRightEl.querySelector('#btn-undo')?.addEventListener('click', () => this.engine.undo());
     this.topRightEl.querySelector('#btn-redo')?.addEventListener('click', () => this.engine.redo());
+    this.topRightEl.querySelector('#btn-reset-scene')?.addEventListener('click', () =>
+      this.modals.openDrawer('resetScene', { alignRight: true })
+    );
     this.topRightEl.querySelector('#btn-rig-map')?.addEventListener('click', () => this.modals.openModal('rigMapper'));
     this.topRightEl.querySelector('#btn-save-load')?.addEventListener('click', () =>
       this.modals.openDrawer('saveLoad', { alignRight: true })
@@ -149,6 +189,7 @@ class MacroArtPoserApp {
     document.getElementById('btn-toggle-ik')?.classList.toggle('active', s.showIK);
     document.getElementById('btn-toggle-fk')?.classList.toggle('active', s.showFK);
     document.getElementById('btn-toggle-silhouette')?.classList.toggle('active', s.silhouetteMode);
+    document.getElementById('btn-toggle-silhouette-mobile')?.classList.toggle('active', s.silhouetteMode);
   }
 
   renderBottomHierarchy() {
@@ -462,8 +503,16 @@ class MacroArtPoserApp {
 
   _initStaticControls() {
     // Right Quick-View Rail
+    const rightRail = document.getElementById('hud-right-rail');
+    document.getElementById('btn-toggle-rail-views')?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      rightRail?.classList.toggle('views-open');
+    });
     document.querySelectorAll('[data-view]').forEach((btn) => {
-      btn.addEventListener('click', () => this.engine.setCameraPreset(btn.dataset.view));
+      btn.addEventListener('click', () => {
+        this.engine.setCameraPreset(btn.dataset.view);
+        rightRail?.classList.remove('views-open');
+      });
     });
     document.getElementById('btn-toggle-ik')?.addEventListener('click', () => {
       this.engine.updateSettings({ showIK: !this.engine.settings.showIK });
@@ -471,8 +520,16 @@ class MacroArtPoserApp {
     document.getElementById('btn-toggle-fk')?.addEventListener('click', () => {
       this.engine.updateSettings({ showFK: !this.engine.settings.showFK });
     });
-    document.getElementById('btn-toggle-silhouette')?.addEventListener('click', () => {
+    const toggleSilhouette = () => {
       this.engine.updateSettings({ silhouetteMode: !this.engine.settings.silhouetteMode });
+    };
+    document.getElementById('btn-toggle-silhouette')?.addEventListener('click', toggleSilhouette);
+    document.getElementById('btn-toggle-silhouette-mobile')?.addEventListener('click', () => {
+      toggleSilhouette();
+      rightRail?.classList.remove('views-open');
+    });
+    this.canvas.addEventListener('pointerdown', () => {
+      rightRail?.classList.remove('views-open');
     });
 
     // Joint Inspector Pill

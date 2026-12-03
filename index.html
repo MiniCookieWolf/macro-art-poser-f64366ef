@@ -2,7 +2,9 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#171a20" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="robots" content="noindex, nofollow" />
   <title>MacroArtPoser — 3D Figure Posing Studio for Artists</title>
   <meta name="description" content="Free browser-based 3D figure posing studio with IK/FK controls, flexible open-license model rigging, custom pose library builder, AI photo-to-pose analysis, and ControlNet/OBJ exports." />
@@ -92,16 +94,20 @@
     </aside>
 
     <!-- Quick Axis / Mode Indicator & View Cube Pill (Right Edge) -->
-    <aside class="hud-right-rail" aria-label="Viewport Quick Views">
+    <aside class="hud-right-rail" id="hud-right-rail" aria-label="Viewport Quick Views">
       <div class="view-rail-card">
-        <button class="rail-btn" data-view="front" title="Front View (1)">F</button>
-        <button class="rail-btn" data-view="side" title="Side View (3)">R</button>
-        <button class="rail-btn" data-view="top" title="Top View (7)">T</button>
-        <button class="rail-btn" data-view="threequarter" title="3/4 Perspective (0)">3/4</button>
+        <button class="rail-btn rail-expand-btn" id="btn-toggle-rail-views" type="button" title="Camera Views">Cam</button>
+        <div class="rail-views-group">
+          <button class="rail-btn" data-view="front" type="button" title="Front View (1)">F</button>
+          <button class="rail-btn" data-view="side" type="button" title="Side View (3)">R</button>
+          <button class="rail-btn" data-view="top" type="button" title="Top View (7)">T</button>
+          <button class="rail-btn" data-view="threequarter" type="button" title="3/4 Perspective (0)">3/4</button>
+          <button class="rail-btn rail-sil-mobile" id="btn-toggle-silhouette-mobile" type="button" title="Silhouette Check Mode">SIL</button>
+        </div>
         <div class="rail-sep"></div>
-        <button class="rail-btn" id="btn-toggle-ik" title="Toggle IK Handles (I)">IK</button>
-        <button class="rail-btn" id="btn-toggle-fk" title="Toggle FK Joint Spheres (J)">FK</button>
-        <button class="rail-btn" id="btn-toggle-silhouette" title="Silhouette Check Mode">SIL</button>
+        <button class="rail-btn" id="btn-toggle-ik" type="button" title="Toggle IK Handles (I)">IK</button>
+        <button class="rail-btn" id="btn-toggle-fk" type="button" title="Toggle FK Joint Spheres (J)">FK</button>
+        <button class="rail-btn rail-sil-desktop" id="btn-toggle-silhouette" type="button" title="Silhouette Check Mode">SIL</button>
       </div>
     </aside>
 

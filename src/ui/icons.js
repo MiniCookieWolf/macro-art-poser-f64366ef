@@ -48,4 +48,8 @@ export const ICONS = {
   external: svg('<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>'),
   lens: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21"/>'),
   giant: svg('<circle cx="9" cy="4.5" r="2.2"/><path d="M9 7v7m0 0-3 7m3-7 3 7M4.5 9.5 9 11l4.5-1.5"/><circle cx="19" cy="16" r="1.2"/><path d="M19 17.5V21m-1.5-2.5 3 0"/>'),
+  reset: svg('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
+  device: svg('<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>'),
+  chevronDown: svg('<polyline points="6 9 12 15 18 9"/>'),
+  chevronUp: svg('<polyline points="18 15 12 9 6 15"/>'),
 };

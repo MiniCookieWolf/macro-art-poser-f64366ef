@@ -1,4 +1,5 @@
 import { ICONS } from './icons.js';
+import { LAYOUT_OPTIONS } from './ViewportLayout.js';
 import { PROCEDURAL_MODEL_PRESETS, buildProceduralModel } from '../rig/proceduralModels.js';
 import {
   OPEN_LICENSE_MODELS,
@@ -122,7 +123,8 @@ export class StudioModals {
       if (name === 'scenes') this.scenesTab = opts.tab;
     }
 
-    this.drawerHost.classList.remove('hidden', 'align-right', 'wide');
+    this.drawerHost.classList.remove('hidden', 'align-right', 'wide', 'sheet-expanded');
+    document.body.classList.add('drawer-open');
     if (opts.alignRight) this.drawerHost.classList.add('align-right');
     if (
       name === 'models' ||
@@ -152,7 +154,10 @@ export class StudioModals {
   closeDrawer() {
     this.activeDrawer = null;
     this.drawerHost.classList.add('hidden');
+    this.drawerHost.classList.remove('sheet-expanded');
+    this.drawerHost.style.transform = '';
     this.drawerHost.innerHTML = '';
+    document.body.classList.remove('drawer-open');
     this.cropOverlay.classList.add('hidden');
     if (this.engine.settings.depthPreview) {
       this.engine.updateSettings({ depthPreview: false });
@@ -194,6 +199,7 @@ export class StudioModals {
       case 'camera': this._renderCameraDrawer(); break;
       case 'export': this._renderExportDrawer(); break;
       case 'saveLoad': this._renderSaveLoadDrawer(); break;
+      case 'resetScene': this._renderResetSceneDrawer(); break;
       case 'groups': this._renderGroupsDrawer(); break;
       case 'color': this._renderColorDrawer(); break;
       case 'light': this._renderLightDrawer(); break;
@@ -203,16 +209,77 @@ export class StudioModals {
   }
 
   _drawerHeader(title, icon = '') {
+    const isExpanded = this.drawerHost.classList.contains('sheet-expanded');
     return `
-      <div class="drawer-header">
+      <div class="sheet-grabber" data-sheet-drag aria-hidden="true"><span></span></div>
+      <div class="drawer-header" data-sheet-drag>
         <h2 class="drawer-title">${icon}<span>${title}</span></h2>
-        <button class="btn-icon-sm" data-close-drawer type="button" title="Close">${ICONS.close}</button>
+        <div class="drawer-header-actions">
+          <button class="btn-icon-sm sheet-expand-btn" data-sheet-expand type="button" title="${isExpanded ? 'Compact Sheet' : 'Expand Sheet'}">
+            ${isExpanded ? ICONS.chevronDown : ICONS.chevronUp}
+          </button>
+          <button class="btn-icon-sm" data-close-drawer type="button" title="Close">${ICONS.close}</button>
+        </div>
       </div>
     `;
   }
 
   _bindCloseDrawer() {
     this.drawerHost.querySelector('[data-close-drawer]')?.addEventListener('click', () => this.closeDrawer());
+
+    const expandBtn = this.drawerHost.querySelector('[data-sheet-expand]');
+    expandBtn?.addEventListener('click', () => {
+      const expanded = this.drawerHost.classList.toggle('sheet-expanded');
+      expandBtn.innerHTML = expanded ? ICONS.chevronDown : ICONS.chevronUp;
+      expandBtn.title = expanded ? 'Compact Sheet' : 'Expand Sheet';
+      if (this.activeDrawer === 'export') this._syncCropBoxToOptions();
+    });
+
+    // Touch swipe-down-to-close / swipe-up-to-expand for portrait bottom sheets
+    const dragTargets = this.drawerHost.querySelectorAll('[data-sheet-drag]');
+    dragTargets.forEach((el) => {
+      let startY = null;
+      let deltaY = 0;
+
+      el.addEventListener('pointerdown', (e) => {
+        if (!this.app.layout?.profile?.isSheetMode) return;
+        if (e.target.closest('button')) return;
+        startY = e.clientY;
+        deltaY = 0;
+        el.setPointerCapture(e.pointerId);
+      });
+
+      el.addEventListener('pointermove', (e) => {
+        if (startY === null) return;
+        deltaY = e.clientY - startY;
+        if (deltaY > 0) {
+          this.drawerHost.style.transform = `translateY(${Math.min(deltaY, 240)}px)`;
+        }
+      });
+
+      const finishSwipe = () => {
+        if (startY === null) return;
+        const dy = deltaY;
+        startY = null;
+        deltaY = 0;
+        this.drawerHost.style.transform = '';
+
+        if (dy > 70) {
+          if (this.drawerHost.classList.contains('sheet-expanded')) {
+            this.drawerHost.classList.remove('sheet-expanded');
+            if (expandBtn) expandBtn.innerHTML = ICONS.chevronUp;
+          } else {
+            this.closeDrawer();
+          }
+        } else if (dy < -48) {
+          this.drawerHost.classList.add('sheet-expanded');
+          if (expandBtn) expandBtn.innerHTML = ICONS.chevronDown;
+        }
+      };
+
+      el.addEventListener('pointerup', finishSwipe);
+      el.addEventListener('pointercancel', finishSwipe);
+    });
   }
 
   // -------------------------------------------------------------------------
@@ -1066,12 +1133,51 @@ export class StudioModals {
   // -------------------------------------------------------------------------
   // 5C. PREMADE MACRO SCENES & STANDARD SCENES DRAWER
   // -------------------------------------------------------------------------
+  loadPremadeScene(sc, { replace = true, addAsGroup = true } = {}) {
+    if (!sc) return;
+    const prevRestoring = this.engine._isRestoringHistory;
+    this.engine._isRestoringHistory = true;
+
+    if (replace) {
+      if (this.app.practice.active) this.app.stopGesturePractice();
+      this.engine.clearSceneItems({ resetLight: true });
+      this.engine.activePremadeSceneId = sc.id;
+    }
+
+    const created = sc.build(this.engine);
+    if (!replace && addAsGroup) {
+      const grp = this.engine.createGroup(sc.name);
+      created.forEach((it) => this.engine.assignItemToGroup(it.id, grp.id));
+    }
+    if (replace && sc.camera) {
+      this.engine.applyMacroCameraPreset({
+        pos: sc.camera.pos,
+        target: sc.camera.target,
+        fov: sc.camera.fov,
+        ...(sc.optics || {}),
+      });
+    } else if (replace) {
+      this.engine.resetCamera();
+    }
+
+    this.engine._isRestoringHistory = prevRestoring;
+    this.engine.pushHistory(`Load Scene: ${sc.name}`);
+    this.engine._notify();
+  }
+
   _renderScenesDrawer() {
     const activeList = this.scenesTab === 'macro' ? PREMADE_MACRO_SCENES : PREMADE_STANDARD_SCENES;
+    const allScenes = [...PREMADE_MACRO_SCENES, ...PREMADE_STANDARD_SCENES];
+    const activeScene = allScenes.find((x) => x.id === this.engine.activePremadeSceneId) || null;
 
     this.drawerHost.innerHTML = `
       ${this._drawerHeader('Premade Macro & Studio Scenes', ICONS.scenes)}
       <div class="drawer-body">
+        <div class="row-actions">
+          <button class="btn-secondary" id="btn-scenes-reset-default" style="flex:1;">${ICONS.reset} Reset to Default</button>
+          ${activeScene ? `<button class="btn-secondary" id="btn-scenes-reload-active" style="flex:1;">${ICONS.scenes} Reset "${escapeHtml(activeScene.name)}"</button>` : `<button class="btn-danger" id="btn-scenes-clear-empty">${ICONS.trash} Clear Stage</button>`}
+        </div>
+
         <div class="tabs-row">
           <button class="tab-btn ${this.scenesTab === 'macro' ? 'active' : ''}" data-stab="macro">Macro Scenes (${PREMADE_MACRO_SCENES.length})</button>
           <button class="tab-btn ${this.scenesTab === 'standard' ? 'active' : ''}" data-stab="standard">Studio Scenes (${PREMADE_STANDARD_SCENES.length})</button>
@@ -1093,7 +1199,7 @@ export class StudioModals {
         <div class="divider"></div>
         <div class="card-grid-2">
           ${activeList.map((sc) => `
-            <button class="asset-card" data-load-scene="${sc.id}">
+            <button class="asset-card ${this.engine.activePremadeSceneId === sc.id ? 'active' : ''}" data-load-scene="${sc.id}">
               <div class="row-between">
                 <div class="asset-card-title">${escapeHtml(sc.name)}</div>
               </div>
@@ -1107,6 +1213,20 @@ export class StudioModals {
       </div>
     `;
     this._bindCloseDrawer();
+    this.drawerHost.querySelector('#btn-scenes-reset-default')?.addEventListener('click', () => {
+      this.app.resetSceneToDefault({ empty: false });
+      this._renderScenesDrawer();
+    });
+    this.drawerHost.querySelector('#btn-scenes-reload-active')?.addEventListener('click', () => {
+      if (!activeScene) return;
+      this.loadPremadeScene(activeScene, { replace: true, addAsGroup: false });
+      this.app.toast(`Reset scene: ${activeScene.name}`, 'success');
+      this._renderScenesDrawer();
+    });
+    this.drawerHost.querySelector('#btn-scenes-clear-empty')?.addEventListener('click', () => {
+      this.app.resetSceneToDefault({ empty: true });
+      this._renderScenesDrawer();
+    });
     this.drawerHost.querySelectorAll('[data-stab]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.scenesTab = btn.dataset.stab;
@@ -1122,29 +1242,14 @@ export class StudioModals {
     });
     this.drawerHost.querySelectorAll('[data-load-scene]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const allScenes = [...PREMADE_MACRO_SCENES, ...PREMADE_STANDARD_SCENES];
         const sc = allScenes.find((x) => x.id === btn.dataset.loadScene);
         if (!sc) return;
-        if (this.sceneReplace) {
-          for (const item of this.engine.getAllItems()) {
-            if (item.id !== 'light_main') this.engine.deleteItem(item.id);
-          }
-        }
-        const created = sc.build(this.engine);
-        if (!this.sceneReplace && this.sceneAddAsGroup) {
-          const grp = this.engine.createGroup(sc.name);
-          created.forEach((it) => this.engine.assignItemToGroup(it.id, grp.id));
-        }
-        if (this.sceneReplace && sc.camera) {
-          this.engine.applyMacroCameraPreset({
-            pos: sc.camera.pos,
-            target: sc.camera.target,
-            fov: sc.camera.fov,
-            ...(sc.optics || {}),
-          });
-        }
-        this.engine.pushHistory(`Load Scene: ${sc.name}`);
+        this.loadPremadeScene(sc, {
+          replace: this.sceneReplace,
+          addAsGroup: this.sceneAddAsGroup,
+        });
         this.app.toast(`Loaded scene: ${sc.name}`, 'success');
+        this._renderScenesDrawer();
       });
     });
   }
@@ -1435,6 +1540,13 @@ export class StudioModals {
           <button class="btn-secondary" id="btn-sl-obj">Export Scene .OBJ</button>
           <button class="btn-secondary" id="btn-sl-glb">Export Scene .GLB</button>
         </div>
+
+        <div class="divider"></div>
+        <div class="section-label">Reset Stage</div>
+        <div class="card-grid-2">
+          <button class="btn-secondary" id="btn-sl-reset">${ICONS.reset} Reset Scene</button>
+          <button class="btn-danger" id="btn-sl-clear">${ICONS.trash} Clear Empty</button>
+        </div>
       </div>
     `;
     this._bindCloseDrawer();
@@ -1481,6 +1593,95 @@ export class StudioModals {
     this.drawerHost.querySelector('#btn-sl-glb').addEventListener('click', async () => {
       await exportSceneToGLB(this.engine);
       this.app.toast('Exported .GLB!', 'success');
+    });
+    this.drawerHost.querySelector('#btn-sl-reset').addEventListener('click', () => {
+      this.app.resetSceneToDefault({ empty: false });
+      this.closeDrawer();
+    });
+    this.drawerHost.querySelector('#btn-sl-clear').addEventListener('click', () => {
+      this.app.resetSceneToDefault({ empty: true });
+      this.closeDrawer();
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 8B. RESET SCENE DRAWER
+  // -------------------------------------------------------------------------
+  _renderResetSceneDrawer() {
+    const allScenes = [...PREMADE_MACRO_SCENES, ...PREMADE_STANDARD_SCENES];
+    const activeScene = allScenes.find((x) => x.id === this.engine.activePremadeSceneId) || null;
+    const itemCount = this.engine.getAllItems().filter((i) => i.type !== 'light').length;
+
+    this.drawerHost.innerHTML = `
+      ${this._drawerHeader('Reset Scene', ICONS.reset)}
+      <div class="drawer-body">
+        <div class="status-box">
+          Current stage has <strong>${itemCount}</strong> object${itemCount === 1 ? '' : 's'}.
+          Every reset is recorded as a single step, so you can tap <strong>Undo</strong> anytime to restore your previous scene.
+        </div>
+
+        <button class="asset-card reset-option-card" id="btn-reset-default-studio" type="button">
+          <div class="row-between">
+            <span class="asset-card-title">${ICONS.reset} Reset to Default Studio</span>
+            <span class="license-tag" style="background:var(--accent-soft);color:var(--accent);">Default</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.4;">
+            Clears all figures, props & images, resets camera/lens/lighting, and loads a fresh standing Mannequin.
+          </div>
+        </button>
+
+        ${activeScene ? `
+          <button class="asset-card reset-option-card" id="btn-reset-active-premade" type="button">
+            <div class="row-between">
+              <span class="asset-card-title">${ICONS.scenes} Reset "${escapeHtml(activeScene.name)}"</span>
+              <span class="license-tag" style="background:var(--info-soft);color:var(--info);">Active Scene</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.4;">
+              Restores this premade scene back to its original poses, props, camera angle, and Macro Lens optics.
+            </div>
+          </button>
+        ` : ''}
+
+        <button class="asset-card reset-option-card" id="btn-reset-camera-only" type="button">
+          <div class="row-between">
+            <span class="asset-card-title">${ICONS.camera} Reset Camera & Macro Lens Only</span>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.4;">
+            Keeps all models and props untouched — only resets camera angle, FOV, depth-of-field blur, and fisheye.
+          </div>
+        </button>
+
+        <div class="divider"></div>
+
+        <button class="btn-danger" id="btn-reset-clear-empty" type="button" style="width:100%;">
+          ${ICONS.trash} Clear Scene (Empty Stage)
+        </button>
+      </div>
+    `;
+
+    this._bindCloseDrawer();
+
+    this.drawerHost.querySelector('#btn-reset-default-studio')?.addEventListener('click', () => {
+      this.app.resetSceneToDefault({ empty: false });
+      this.closeDrawer();
+    });
+
+    this.drawerHost.querySelector('#btn-reset-active-premade')?.addEventListener('click', () => {
+      if (!activeScene) return;
+      this.loadPremadeScene(activeScene, { replace: true, addAsGroup: false });
+      this.app.toast(`Reset "${activeScene.name}" to initial state`, 'success');
+      this.closeDrawer();
+    });
+
+    this.drawerHost.querySelector('#btn-reset-camera-only')?.addEventListener('click', () => {
+      this.engine.resetCamera();
+      this.app.toast('Reset camera framing and Macro Lens optics', 'info');
+      this.closeDrawer();
+    });
+
+    this.drawerHost.querySelector('#btn-reset-clear-empty')?.addEventListener('click', () => {
+      this.app.resetSceneToDefault({ empty: true });
+      this.closeDrawer();
     });
   }
 
@@ -1629,9 +1830,25 @@ export class StudioModals {
 
   _renderSettingsDrawer() {
     const s = this.engine.settings;
+    const lp = this.app.layout?.profile;
+    const currentOverride = this.app.layout?.getOverride() || 'auto';
+
     this.drawerHost.innerHTML = `
-      ${this._drawerHeader('Studio Settings & Shortcuts', ICONS.settings)}
+      ${this._drawerHeader('Studio Settings & Layout', ICONS.settings)}
       <div class="drawer-body">
+        <div class="status-box ok" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="row-between">
+            <span class="section-label" style="display:inline-flex;align-items:center;gap:5px;">${ICONS.device} Adaptive Screen & Touch UI</span>
+          </div>
+          <div style="font-family:var(--font-mono);font-size:11px;color:var(--text-primary);">${escapeHtml(lp?.label || 'Detecting screen...')}</div>
+          <div class="field-row">
+            <span style="font-size:11px;color:var(--text-secondary);">UI Layout Mode</span>
+            <select class="select-input" id="set-layout-mode">
+              ${LAYOUT_OPTIONS.map((opt) => `<option value="${opt.id}" ${opt.id === currentOverride ? 'selected' : ''}>${escapeHtml(opt.label)}</option>`).join('')}
+            </select>
+          </div>
+        </div>
+
         <label class="switch-row">
           <div><strong>Light Studio Theme</strong><small>Switch between dark obsidian and bright drafting paper</small></div>
           <input type="checkbox" class="switch-input" id="set-theme" ${s.theme === 'light' ? 'checked' : ''} />
@@ -1661,6 +1878,14 @@ export class StudioModals {
           <input type="checkbox" class="switch-input" id="set-sil" ${s.silhouetteMode ? 'checked' : ''} />
         </label>
         <div class="divider"></div>
+        <div class="section-label">Touch Gestures</div>
+        <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.6;">
+          <strong>1 Finger Drag</strong> — Orbit camera / drag selected gizmo<br/>
+          <strong>2 Finger Pinch & Drag</strong> — Zoom & pan camera<br/>
+          <strong>Tap Joint / Cube</strong> — Select FK joint or IK limb handle<br/>
+          <strong>Swipe Sheet Header</strong> — Expand or dismiss bottom panel
+        </div>
+        <div class="divider"></div>
         <div class="section-label">Keyboard Shortcuts</div>
         <div style="font-size:11.5px;color:var(--text-secondary);line-height:1.65;font-family:var(--font-mono);">
           G / R / S — Move / Rotate / Scale<br/>
@@ -1674,6 +1899,10 @@ export class StudioModals {
       </div>
     `;
     this._bindCloseDrawer();
+    this.drawerHost.querySelector('#set-layout-mode')?.addEventListener('change', (e) => {
+      this.app.layout?.setOverride(e.target.value);
+      this._renderSettingsDrawer();
+    });
     this.drawerHost.querySelector('#set-theme').addEventListener('change', (e) => {
       this.engine.updateSettings({ theme: e.target.checked ? 'light' : 'dark' });
     });
@@ -1921,8 +2150,9 @@ export class StudioModals {
     const st = this.analyzerState;
     if (!canvas || !st.imageEl) return;
 
-    const maxW = 540;
-    const maxH = 500;
+    const isCompact = Boolean(this.app.layout?.profile?.isCompact);
+    const maxW = isCompact ? Math.min(540, Math.max(240, window.innerWidth - 36)) : 540;
+    const maxH = isCompact ? Math.min(360, Math.round(window.innerHeight * 0.42)) : 500;
     const scale = Math.min(maxW / st.imageEl.width, maxH / st.imageEl.height, 1);
     canvas.width = Math.round(st.imageEl.width * scale);
     canvas.height = Math.round(st.imageEl.height * scale);
@@ -1939,7 +2169,7 @@ export class StudioModals {
       if (!st.keypoints) return;
       const pt = getNormCoords(e);
       let closest = null;
-      let bestDist = 0.045;
+      let bestDist = e.pointerType === 'touch' || this.app.layout?.profile?.isTouch ? 0.095 : 0.045;
       for (const spec of ANALYZER_KEYPOINTS) {
         const k = st.keypoints[spec.id];
         if (!k) continue;
@@ -1950,13 +2180,16 @@ export class StudioModals {
         }
       }
       if (closest) {
+        e.preventDefault();
         st.draggingKey = closest;
         canvas.setPointerCapture(e.pointerId);
+        this._drawAnalyzerCanvas();
       }
     });
 
     canvas.addEventListener('pointermove', (e) => {
       if (!st.draggingKey || !st.keypoints) return;
+      e.preventDefault();
       const pt = getNormCoords(e);
       st.keypoints[st.draggingKey].x = pt.x;
       st.keypoints[st.draggingKey].y = pt.y;
@@ -1967,6 +2200,7 @@ export class StudioModals {
 
     const endDrag = () => {
       st.draggingKey = null;
+      this._drawAnalyzerCanvas();
     };
     canvas.addEventListener('pointerup', endDrag);
     canvas.addEventListener('pointercancel', endDrag);
@@ -1979,6 +2213,7 @@ export class StudioModals {
     const ctx = canvas.getContext('2d');
     const w = canvas.width;
     const h = canvas.height;
+    const isTouch = Boolean(this.app.layout?.profile?.isTouch);
 
     ctx.clearRect(0, 0, w, h);
     ctx.drawImage(st.imageEl, 0, 0, w, h);
@@ -1991,7 +2226,7 @@ export class StudioModals {
 
     // Draw connecting bones
     ctx.lineCap = 'round';
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = isTouch ? 3.8 : 3.2;
     for (const [a, b, col] of ANALYZER_EDGES) {
       const pa = st.keypoints[a];
       const pb = st.keypoints[b];
@@ -2015,16 +2250,17 @@ export class StudioModals {
       ctx.stroke();
     }
 
-    // Draw draggable joint handles
+    // Draw draggable joint handles (enlarged on touch devices)
     for (const spec of ANALYZER_KEYPOINTS) {
       const k = st.keypoints[spec.id];
       if (!k) continue;
       const cx = k.x * w;
       const cy = k.y * h;
       const isDrag = st.draggingKey === spec.id;
+      const r = isTouch ? (isDrag ? 11.5 : 8.5) : (isDrag ? 8 : 6);
 
       ctx.beginPath();
-      ctx.arc(cx, cy, isDrag ? 8 : 6, 0, Math.PI * 2);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.fillStyle = isDrag ? '#ffffff' : spec.color;
       ctx.fill();
       ctx.lineWidth = 2;
@@ -2195,8 +2431,14 @@ export class StudioModals {
 
   _syncCropBoxToOptions() {
     const aspect = this.exportOpts.width / Math.max(1, this.exportOpts.height);
-    const maxH = Math.min(window.innerHeight - 200, 560);
-    const maxW = Math.min(window.innerWidth - 120, 760);
+    const isSheet = Boolean(this.app.layout?.profile?.isSheetMode);
+    const maxH = isSheet
+      ? Math.max(140, Math.min(window.innerHeight * 0.36, 360))
+      : Math.min(window.innerHeight - 200, 560);
+    const maxW = isSheet
+      ? Math.max(140, window.innerWidth - 48)
+      : Math.min(window.innerWidth - 120, 760);
+
     let h = maxH;
     let w = h * aspect;
     if (w > maxW) {
@@ -2205,6 +2447,7 @@ export class StudioModals {
     }
     this.cropBox.style.width = `${Math.round(w)}px`;
     this.cropBox.style.height = `${Math.round(h)}px`;
+    this.cropBox.style.top = isSheet ? '28%' : '50%';
     this.cropBadge.textContent = `${this.exportOpts.width} × ${this.exportOpts.height} px`;
   }
 
