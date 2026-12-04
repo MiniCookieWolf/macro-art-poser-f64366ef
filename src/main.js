@@ -4,6 +4,7 @@ import { ViewportLayout } from './ui/ViewportLayout.js';
 import { ICONS } from './ui/icons.js';
 import { BONE_LABELS } from './rig/unifiedRig.js';
 import { syncRigToCanonicalPose, getRigMappingSummary } from './rig/boneMapper.js';
+import { isDefaultBodyShape } from './rig/proceduralModels.js';
 import { loadExternalRiggedModelFromFile } from './rig/openModelCatalog.js';
 import { loadCustomPropFile } from './library/propsLibrary.js';
 import { importCustomLibraryJson } from './library/customLibrary.js';
@@ -329,6 +330,10 @@ class MacroArtPoserApp {
           active: this.modals.activeDrawer === 'mouth' || pct > 0,
         });
       }
+      const shapeCustom = !isDefaultBodyShape(item.rigAdapter?.bodyShape);
+      html += btn('bodyShape', ICONS.shape, shapeCustom ? 'Shape*' : 'Shape', 'Character Proportions & Body Shape (Hips, Height, Weight, Thighs)', {
+        active: this.modals.activeDrawer === 'bodyShape' || shapeCustom,
+      });
       html += '<div class="toolbar-divider"></div>';
       html += btn('move', ICONS.move, 'Move', 'Move Model (G)', { active: mode === 'translate' && !this.engine.selectedJoint && !this.engine.selectedIK });
       html += btn('rotate', ICONS.rotate, 'Rotate', 'Rotate Whole Model (R)', { active: mode === 'rotate' && !this.engine.selectedJoint });
@@ -399,6 +404,7 @@ class MacroArtPoserApp {
       case 'savePoseLib': this.modals.openDrawer('poses', { tab: 'custom', force: true }); break;
       case 'hands': this.modals.openDrawer('hands'); break;
       case 'mouth': this.modals.openDrawer('mouth'); break;
+      case 'bodyShape': this.modals.openDrawer('bodyShape'); break;
       case 'move': this.engine.setTransformMode('translate'); break;
       case 'rotate': this.engine.setTransformMode('rotate'); break;
       case 'scale': this.engine.setTransformMode('scale'); break;

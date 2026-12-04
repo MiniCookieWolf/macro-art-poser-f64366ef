@@ -1,6 +1,13 @@
 import { ICONS } from './icons.js';
 import { LAYOUT_OPTIONS } from './ViewportLayout.js';
-import { PROCEDURAL_MODEL_PRESETS, buildProceduralModel } from '../rig/proceduralModels.js';
+import {
+  PROCEDURAL_MODEL_PRESETS,
+  buildProceduralModel,
+  DEFAULT_BODY_SHAPE,
+  BODY_SHAPE_PRESETS,
+  BODY_SHAPE_RANGES,
+  isDefaultBodyShape,
+} from '../rig/proceduralModels.js';
 import {
   OPEN_LICENSE_MODELS,
   FREE_MODEL_REPOSITORIES,
@@ -261,6 +268,7 @@ export class StudioModals {
       case 'macroLens': this._renderMacroLensDrawer(); break;
       case 'hands': this._renderHandsDrawer(); break;
       case 'mouth': this._renderMouthDrawer(); break;
+      case 'bodyShape': this._renderBodyShapeDrawer(); break;
       case 'props': this._renderPropsDrawer(); break;
       case 'scenes': this._renderScenesDrawer(); break;
       case 'camera': this._renderCameraDrawer(); break;
@@ -959,6 +967,154 @@ export class StudioModals {
         const next = Number(btn.dataset.mouthPreset);
         this.engine.setModelMouthOpen(sel.id, next, true);
         this._renderMouthDrawer();
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 3C. CHARACTER BODY SHAPE & PROPORTIONS DRAWER
+  // -------------------------------------------------------------------------
+  _renderBodyShapeDrawer() {
+    const sel = this.engine.getSelectedItem();
+    const isModel = sel?.type === 'model';
+    const adapter = isModel ? sel.rigAdapter : null;
+    const isProc = Boolean(adapter?.isProcedural);
+    const shape = { ...DEFAULT_BODY_SHAPE, ...(adapter?.bodyShape || {}) };
+    const isCustom = !isDefaultBodyShape(shape);
+
+    const fmtShapeVal = (key, v) => {
+      if (key === 'weight') {
+        const pct = Math.round(v * 100);
+        if (Math.abs(pct) < 2) return 'Neutral (0%)';
+        return pct > 0 ? `+${pct}% Fuller` : `${pct}% Slim`;
+      }
+      if (key === 'belly') {
+        return `${Math.round(v * 100)}%`;
+      }
+      return `${Math.round(v * 100)}%`;
+    };
+
+    const sliderSpecs = [
+      { key: 'height', label: 'Height (Short ↔ Tall)', step: 0.01, lo: 'Short', hi: 'Tall', procOnly: false },
+      { key: 'weight', label: 'Weight / Build (Thin ↔ Fat)', step: 0.02, lo: 'Thin', mid: 'Neutral', hi: 'Plus / Fat', procOnly: false },
+      { key: 'hips', label: 'Hip Size (Width & Curve)', step: 0.02, lo: 'Narrow', mid: '100%', hi: 'Wide / Curvy', procOnly: true },
+      { key: 'thighs', label: 'Thigh Size & Legs', step: 0.02, lo: 'Slim', mid: '100%', hi: 'Full Thighs', procOnly: true },
+      { key: 'waist', label: 'Waist Width', step: 0.02, lo: 'Slim', mid: '100%', hi: 'Wide', procOnly: true },
+      { key: 'belly', label: 'Belly / Midsection Roundness', step: 0.02, lo: 'Flat', hi: 'Round Belly', procOnly: true },
+      { key: 'chest', label: 'Chest & Shoulders', step: 0.02, lo: 'Narrow', mid: '100%', hi: 'Broad / Full', procOnly: true },
+      { key: 'arms', label: 'Arm Thickness', step: 0.02, lo: 'Slender', mid: '100%', hi: 'Thick / Strong', procOnly: true },
+      { key: 'legLength', label: 'Leg Length Ratio', step: 0.01, lo: 'Short Legs', mid: '100%', hi: 'Long Legs', procOnly: true },
+      { key: 'headSize', label: 'Head Size (Stylization)', step: 0.02, lo: 'Small (Heroic)', mid: '100%', hi: 'Large (Chibi)', procOnly: false },
+    ];
+
+    const matchesPreset = (pShape) =>
+      Object.keys(DEFAULT_BODY_SHAPE).every(
+        (k) => Math.abs((shape[k] ?? DEFAULT_BODY_SHAPE[k]) - pShape[k]) < 0.03
+      );
+
+    this.drawerHost.innerHTML = `
+      ${this._drawerHeader('Body Shape & Proportions', ICONS.shape)}
+      <div class="drawer-body">
+        ${!isModel ? `
+          <div class="status-box">
+            Select a 3D character model first to customize hips, thighs, height, weight, or body proportions.
+          </div>
+        ` : `
+          <div class="row-between" style="padding:8px 10px;border-radius:var(--radius-sm);background:var(--surface-elevated);border:1px solid var(--border-subtle);">
+            <div>
+              <strong style="font-size:12px;">${escapeHtml(sel.name)}</strong>
+              <div style="font-size:10.5px;color:var(--text-muted);">${isProc ? 'Full anatomical & bone sculpting active' : 'Imported rig: Height, Build Width & Head Scale'}</div>
+            </div>
+            <button class="btn-chip-ghost" id="btn-shape-reset" type="button" ${isCustom ? '' : 'disabled'}>Reset Shape</button>
+          </div>
+
+          ${!isProc ? `
+            <div class="status-box">
+              Imported <strong>.GLB/.VRM</strong> meshes support Height, Weight Width, and Head Size. Swap to a <strong>Built-in Sculpted Mannequin</strong> (keeps your exact pose) for independent Hip, Thigh, Waist & Belly sculpting.
+            </div>
+            <button class="btn-secondary" id="btn-shape-swap-mannequin" type="button" style="width:100%;">
+              ${ICONS.swap} Swap to Sculpted Mannequin
+            </button>
+          ` : ''}
+
+          <div class="section-label">Quick Body Presets</div>
+          <div class="pill-filters">
+            ${BODY_SHAPE_PRESETS.map((p) => `
+              <button class="filter-pill ${matchesPreset(p.shape) ? 'active' : ''}" data-shape-preset="${escapeHtml(p.id)}" type="button">${escapeHtml(p.name)}</button>
+            `).join('')}
+          </div>
+
+          <div class="divider"></div>
+          <div class="section-label">Proportion Sliders</div>
+
+          ${sliderSpecs
+            .filter((sp) => isProc || !sp.procOnly)
+            .map((sp) => {
+              const [min, max] = BODY_SHAPE_RANGES[sp.key];
+              const val = shape[sp.key];
+              return `
+                <div class="field-row">
+                  <div class="field-header">
+                    <span>${escapeHtml(sp.label)}</span>
+                    <span class="field-value" id="val-shape-${sp.key}">${fmtShapeVal(sp.key, val)}</span>
+                  </div>
+                  <input type="range" class="studio-slider" id="sl-shape-${sp.key}" data-shape-key="${sp.key}"
+                    min="${min}" max="${max}" step="${sp.step}" value="${val.toFixed(2)}" />
+                  <div class="row-between" style="font-size:10px;color:var(--text-muted);">
+                    <span>${escapeHtml(sp.lo)}</span>
+                    ${sp.mid ? `<span>${escapeHtml(sp.mid)}</span>` : ''}
+                    <span>${escapeHtml(sp.hi)}</span>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+        `}
+      </div>
+    `;
+
+    this._bindCloseDrawer();
+    if (!isModel) return;
+
+    this.drawerHost.querySelector('#btn-shape-reset')?.addEventListener('click', () => {
+      this.engine.resetModelBodyShape(sel.id, true);
+      this._renderBodyShapeDrawer();
+    });
+
+    this.drawerHost.querySelector('#btn-shape-swap-mannequin')?.addEventListener('click', () => {
+      const mAdapter = buildProceduralModel('mannequin');
+      this.engine.swapSelectedModel(mAdapter);
+      this.app.toast('Swapped to Sculpted Mannequin (all shape sliders enabled!)', 'success');
+      this._renderBodyShapeDrawer();
+    });
+
+    this.drawerHost.querySelectorAll('[data-shape-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = BODY_SHAPE_PRESETS.find((x) => x.id === btn.dataset.shapePreset);
+        if (!preset) return;
+        this.engine.setModelBodyShape(sel.id, preset.shape, true);
+        this.app.toast(`Body shape: ${preset.name}`, 'info');
+        this._renderBodyShapeDrawer();
+      });
+    });
+
+    this.drawerHost.querySelectorAll('[data-shape-key]').forEach((sl) => {
+      const key = sl.dataset.shapeKey;
+      const valEl = this.drawerHost.querySelector(`#val-shape-${key}`);
+      sl.addEventListener('input', (e) => {
+        const next = Number(e.target.value);
+        this.engine.setModelBodyShape(sel.id, { [key]: next }, false);
+        if (valEl) valEl.textContent = fmtShapeVal(key, next);
+        const resetBtn = this.drawerHost.querySelector('#btn-shape-reset');
+        if (resetBtn) resetBtn.disabled = isDefaultBodyShape(sel.rigAdapter?.bodyShape);
+      });
+      sl.addEventListener('change', (e) => {
+        this.engine.setModelBodyShape(sel.id, { [key]: Number(e.target.value) }, true);
+        this.drawerHost.querySelectorAll('[data-shape-preset]').forEach((b) => {
+          const pr = BODY_SHAPE_PRESETS.find((x) => x.id === b.dataset.shapePreset);
+          const cur = sel.rigAdapter?.bodyShape || DEFAULT_BODY_SHAPE;
+          const ok = pr && Object.keys(DEFAULT_BODY_SHAPE).every((k) => Math.abs((cur[k] ?? DEFAULT_BODY_SHAPE[k]) - pr.shape[k]) < 0.03);
+          b.classList.toggle('active', Boolean(ok));
+        });
       });
     });
   }

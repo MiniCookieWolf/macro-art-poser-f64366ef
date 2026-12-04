@@ -53,4 +53,5 @@ export const ICONS = {
   chevronDown: svg('<polyline points="6 9 12 15 18 9"/>'),
   chevronUp: svg('<polyline points="18 15 12 9 6 15"/>'),
   mouth: svg('<path d="M4 11c2.5 5.5 13.5 5.5 16 0"/><path d="M4 11c2.5-2.5 5.5-2.5 8 0 2.5-2.5 5.5-2.5 8 0"/><path d="M7.5 13.5c2 2.2 7 2.2 9 0"/>'),
+  shape: svg('<path d="M8 3c1.5 2.5 1.5 5.5 0 8-2.2 3-2.5 6.5-.8 10M16 3c-1.5 2.5-1.5 5.5 0 8 2.2 3 2.5 6.5.8 10"/><path d="M7.2 7h9.6M7.2 14h9.6"/>'),
 };

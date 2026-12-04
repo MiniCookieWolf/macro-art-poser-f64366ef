@@ -19,7 +19,13 @@ import {
   rebuildRestCalibration,
   setRigMouthOpen,
 } from '../rig/boneMapper.js';
-import { buildProceduralModel, setModelColor } from '../rig/proceduralModels.js';
+import {
+  buildProceduralModel,
+  setModelColor,
+  DEFAULT_BODY_SHAPE,
+  applyModelBodyShape,
+  isDefaultBodyShape,
+} from '../rig/proceduralModels.js';
 import { loadExternalRiggedModelFromUrl } from '../rig/openModelCatalog.js';
 import { IK_CHAINS, solveTwoBoneIK, solveHipsIK } from '../rig/ikSolver.js';
 import { buildProceduralProp } from '../library/propsLibrary.js';
@@ -948,6 +954,10 @@ export class SceneEngine {
     this._tagHierarchy(newAdapter.container, item.id);
     parentObj.add(newAdapter.container);
 
+    if (!isDefaultBodyShape(oldAdapter.bodyShape)) {
+      applyModelBodyShape(newAdapter, oldAdapter.bodyShape);
+    }
+
     applyCanonicalPoseToRig(newAdapter, savedPose);
 
     item.object3D = newAdapter.container;
@@ -1012,6 +1022,21 @@ export class SceneEngine {
     if (recordHistory) this.pushHistory('Mouth Pose');
     this._notify();
     return v;
+  }
+
+  setModelBodyShape(modelId, shapePatch = {}, recordHistory = false) {
+    const item = modelId ? this.items.get(modelId) : this.getSelectedItem();
+    if (!item || item.type !== 'model' || !item.rigAdapter) return null;
+    const next = applyModelBodyShape(item.rigAdapter, shapePatch);
+    this._updateMarkerPositions();
+    this._attachGizmoToSelection();
+    if (recordHistory) this.pushHistory('Body Shape');
+    this._notify();
+    return next;
+  }
+
+  resetModelBodyShape(modelId = null, recordHistory = true) {
+    return this.setModelBodyShape(modelId, { ...DEFAULT_BODY_SHAPE }, recordHistory);
   }
 
   mirrorSelectedPose() {
@@ -1331,13 +1356,18 @@ export class SceneEngine {
 
     if (item.type === 'model') {
       const pose = syncRigToCanonicalPose(item.rigAdapter);
+      const shape = item.rigAdapter.bodyShape ? { ...item.rigAdapter.bodyShape } : null;
       const p = item.object3D.position;
       if (item.rigAdapter.isProcedural) {
         const dup = this.addProceduralModel(item.presetId, {
           position: [p.x + 0.65, p.y, p.z],
-          pose,
+          pose: null,
           recordHistory: false,
         });
+        if (shape && !isDefaultBodyShape(shape)) {
+          applyModelBodyShape(dup.rigAdapter, shape);
+        }
+        applyCanonicalPoseToRig(dup.rigAdapter, pose);
         dup.object3D.quaternion.copy(item.object3D.quaternion);
         dup.object3D.scale.copy(item.object3D.scale);
         this.setItemColor(dup.id, item.color);
@@ -1349,9 +1379,13 @@ export class SceneEngine {
         }).then((adapter) => {
           const dup = this.addExternalModelAdapter(adapter, {
             position: [p.x + 0.65, p.y, p.z],
-            pose,
+            pose: null,
             recordHistory: true,
           });
+          if (shape && !isDefaultBodyShape(shape)) {
+            applyModelBodyShape(dup.rigAdapter, shape);
+          }
+          applyCanonicalPoseToRig(dup.rigAdapter, pose);
           dup.object3D.quaternion.copy(item.object3D.quaternion);
           dup.object3D.scale.copy(item.object3D.scale);
         });
@@ -1837,6 +1871,7 @@ export class SceneEngine {
           visible: item.visible,
           locked: item.locked,
           groupId: item.groupId,
+          bodyShape: { ...(item.rigAdapter.bodyShape || DEFAULT_BODY_SHAPE) },
           pose: syncRigToCanonicalPose(item.rigAdapter),
         });
       } else if (item.type === 'prop') {
@@ -1939,14 +1974,14 @@ export class SceneEngine {
           modelItem = this.addExternalModelAdapter(adapter, {
             select: false,
             position: s.pos,
-            pose: s.pose,
+            pose: null,
             recordHistory: false,
           });
         } catch {
           modelItem = this.addProceduralModel('mannequin', {
             select: false,
             position: s.pos,
-            pose: s.pose,
+            pose: null,
             recordHistory: false,
           });
         }
@@ -1954,7 +1989,7 @@ export class SceneEngine {
         modelItem = this.addProceduralModel(s.presetId || 'mannequin', {
           select: false,
           position: s.pos,
-          pose: s.pose,
+          pose: null,
           recordHistory: false,
         });
       }
@@ -1962,6 +1997,12 @@ export class SceneEngine {
       modelItem.object3D.quaternion.fromArray(s.quat);
       modelItem.object3D.scale.fromArray(s.scale);
       if (s.color && !modelItem.isExternal) this.setItemColor(modelItem.id, s.color);
+      if (s.bodyShape) {
+        applyModelBodyShape(modelItem.rigAdapter, s.bodyShape);
+      }
+      if (s.pose) {
+        applyCanonicalPoseToRig(modelItem.rigAdapter, s.pose);
+      }
       modelItem.visible = s.visible !== false;
       modelItem.object3D.visible = modelItem.visible;
       modelItem.locked = Boolean(s.locked);

@@ -305,6 +305,88 @@ export const PROCEDURAL_MODEL_PRESETS = [
   },
 ];
 
+export const DEFAULT_BODY_SHAPE = {
+  height: 1.0,
+  weight: 0.0,
+  hips: 1.0,
+  thighs: 1.0,
+  waist: 1.0,
+  belly: 0.0,
+  chest: 1.0,
+  arms: 1.0,
+  legLength: 1.0,
+  headSize: 1.0,
+};
+
+export const BODY_SHAPE_RANGES = {
+  height: [0.65, 1.4],
+  weight: [-1.0, 1.0],
+  hips: [0.65, 1.9],
+  thighs: [0.65, 1.85],
+  waist: [0.6, 1.65],
+  belly: [0.0, 1.0],
+  chest: [0.65, 1.65],
+  arms: [0.6, 1.7],
+  legLength: [0.72, 1.32],
+  headSize: [0.7, 1.5],
+};
+
+export const BODY_SHAPE_PRESETS = [
+  { id: 'default', name: 'Default', shape: { ...DEFAULT_BODY_SHAPE } },
+  {
+    id: 'curvy',
+    name: 'Curvy / Pear',
+    shape: { ...DEFAULT_BODY_SHAPE, hips: 1.56, thighs: 1.48, waist: 0.78, chest: 1.04, weight: 0.0, belly: 0.0 },
+  },
+  {
+    id: 'hourglass',
+    name: 'Hourglass',
+    shape: { ...DEFAULT_BODY_SHAPE, hips: 1.48, thighs: 1.32, waist: 0.68, chest: 1.32, arms: 0.9 },
+  },
+  {
+    id: 'thin',
+    name: 'Thin / Slender',
+    shape: { ...DEFAULT_BODY_SHAPE, weight: -0.75, hips: 0.86, thighs: 0.8, waist: 0.8, chest: 0.85, arms: 0.78 },
+  },
+  {
+    id: 'chubby',
+    name: 'Chubby / Plus',
+    shape: { ...DEFAULT_BODY_SHAPE, weight: 0.75, belly: 0.58, hips: 1.32, thighs: 1.38, waist: 1.32, chest: 1.24, arms: 1.28 },
+  },
+  {
+    id: 'petite',
+    name: 'Short / Petite',
+    shape: { ...DEFAULT_BODY_SHAPE, height: 0.76, legLength: 0.94, hips: 1.12, headSize: 1.14 },
+  },
+  {
+    id: 'tall',
+    name: 'Tall / Lanky',
+    shape: { ...DEFAULT_BODY_SHAPE, height: 1.26, legLength: 1.15, weight: -0.35, waist: 0.88, headSize: 0.92 },
+  },
+  {
+    id: 'muscular',
+    name: 'Muscular / Broad',
+    shape: { ...DEFAULT_BODY_SHAPE, chest: 1.42, arms: 1.46, thighs: 1.28, waist: 0.86, weight: 0.12 },
+  },
+];
+
+export function isDefaultBodyShape(shape) {
+  if (!shape) return true;
+  return Object.keys(DEFAULT_BODY_SHAPE).every(
+    (k) => Math.abs((shape[k] ?? DEFAULT_BODY_SHAPE[k]) - DEFAULT_BODY_SHAPE[k]) < 0.015
+  );
+}
+
+function clampShapeValues(shape = {}) {
+  const out = {};
+  for (const [k, def] of Object.entries(DEFAULT_BODY_SHAPE)) {
+    const [min, max] = BODY_SHAPE_RANGES[k];
+    const raw = typeof shape[k] === 'number' && !Number.isNaN(shape[k]) ? shape[k] : def;
+    out[k] = THREE.MathUtils.clamp(raw, min, max);
+  }
+  return out;
+}
+
 function createBone(name, parent, x = 0, y = 0, z = 0) {
   const b = new THREE.Bone();
   b.name = name;
@@ -396,6 +478,17 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
   root.userData.jointMaterial = jointMat;
   root.userData.jawMaxAngle = preset.jawMaxAngle || 0.58;
 
+  const shapeRefs = {
+    style,
+    isAnthro,
+    baseProportions: { ...P },
+    bustContours: [],
+    chestRuffs: [],
+    dorsalSpines: [],
+    hipContours: [],
+    limbs: { Left: {}, Right: {} },
+  };
+
   // --- SPINE & HEAD HIERARCHY ---
   const Hips = createBone('Hips', root, 0, P.hipY, 0);
   const Spine = createBone('Spine', Hips, 0, P.pelvisH * 0.55, 0);
@@ -410,21 +503,36 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     bar.rotation.z = Math.PI / 2;
     Hips.add(bar);
     Hips.add(makeMesh(new THREE.SphereGeometry(0.032, 12, 10), jointMat, 'HipJoint'));
+    shapeRefs.pelvisBar = bar;
   } else if (style === 'blocky') {
     const pelv = makeMesh(new THREE.BoxGeometry(P.pelvisW, P.pelvisH, P.pelvisD), mainMat, 'Pelvis');
     Hips.add(pelv);
+    shapeRefs.pelvis = pelv;
     // Centerline indicator strip on front
     const strip = makeMesh(new THREE.BoxGeometry(0.014, P.pelvisH * 0.9, 0.008), accentMat, 'PelvisCenter');
     strip.position.set(0, 0, P.pelvisD * 0.5);
     Hips.add(strip);
+    shapeRefs.pelvisCenter = strip;
   } else {
     const pelv = makeMesh(new THREE.CylinderGeometry(P.waistW * 0.48, P.pelvisW * 0.5, P.pelvisH, 16), mainMat, 'Pelvis');
     pelv.scale.set(1, 1, P.pelvisD / P.pelvisW);
     Hips.add(pelv);
+    shapeRefs.pelvis = pelv;
+
     const groin = makeMesh(new THREE.SphereGeometry(P.pelvisW * 0.43, 14, 10), mainMat, 'PelvisBase');
     groin.scale.set(1, 0.55, P.pelvisD / P.pelvisW);
     groin.position.y = -P.pelvisH * 0.45;
     Hips.add(groin);
+    shapeRefs.pelvisBase = groin;
+
+    // Soft sculpted hip & glute contour volumes (activated when hips/weight increase)
+    for (const sx of [-1, 1]) {
+      const hc = makeMesh(new THREE.SphereGeometry(1, 14, 12), mainMat, sx < 0 ? 'RightHipContour' : 'LeftHipContour');
+      hc.visible = false;
+      hc.scale.setScalar(0.001);
+      Hips.add(hc);
+      shapeRefs.hipContours.push({ mesh: hc, sx });
+    }
   }
 
   // Abdomen (Spine -> Spine1)
@@ -435,16 +543,23 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     const rod2 = makeMesh(new THREE.CylinderGeometry(0.015, 0.015, 0.16, 10), mainMat, 'Spine1Rod');
     rod2.position.y = 0.08;
     Spine1.add(rod2);
+    shapeRefs.spineRod = rod;
+    shapeRefs.spine1Rod = rod2;
   } else if (style === 'blocky') {
     const waist = makeMesh(new THREE.BoxGeometry(P.waistW, 0.12, P.pelvisD * 0.88), jointMat, 'Abdomen');
     waist.position.y = 0.055;
     Spine.add(waist);
+    shapeRefs.abdomen = waist;
+
     const rib = makeMesh(new THREE.BoxGeometry(P.chestW, P.chestH, P.chestD), mainMat, 'Ribcage');
     rib.position.y = P.chestH * 0.45;
     Spine1.add(rib);
+    shapeRefs.chest = rib;
+
     const centerLine = makeMesh(new THREE.BoxGeometry(0.014, P.chestH * 0.92, 0.008), accentMat, 'ChestCenter');
     centerLine.position.set(0, P.chestH * 0.45, P.chestD * 0.5);
     Spine1.add(centerLine);
+    shapeRefs.chestCenter = centerLine;
   } else {
     const abdomen = makeMesh(
       new THREE.CylinderGeometry(P.waistW * 0.52, P.waistW * 0.46, 0.15, 16),
@@ -454,6 +569,14 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     abdomen.scale.set(1, 1, 0.72);
     abdomen.position.y = 0.065;
     Spine.add(abdomen);
+    shapeRefs.abdomen = abdomen;
+
+    // Soft sculpted midsection volume (activated as Weight or Belly slider increases)
+    const bellyVol = makeMesh(new THREE.SphereGeometry(1, 18, 14), mainMat, 'BellyVolume');
+    bellyVol.visible = false;
+    bellyVol.scale.setScalar(0.001);
+    Spine.add(bellyVol);
+    shapeRefs.bellyVolume = bellyVol;
 
     const chest = makeMesh(
       new THREE.CylinderGeometry(P.chestW * 0.52, P.waistW * 0.5, P.chestH, 18),
@@ -463,12 +586,14 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     chest.scale.set(1, 1, P.chestD / P.chestW);
     chest.position.y = P.chestH * 0.46;
     Spine1.add(chest);
+    shapeRefs.chest = chest;
 
     // Sculpted upper chest / clavicle mass
     const upperCap = makeMesh(new THREE.SphereGeometry(P.chestW * 0.48, 16, 12), mainMat, 'UpperTorso');
     upperCap.scale.set(1.02, 0.42, (P.chestD / P.chestW) * 0.95);
     upperCap.position.y = P.chestH * 0.88;
     Spine1.add(upperCap);
+    shapeRefs.upperCap = upperCap;
 
     // Subtle bust volume for stylized female preset
     if (style === 'female') {
@@ -477,6 +602,7 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
         b.scale.set(1.0, 0.92, 0.88);
         b.position.set(sx * 0.062, P.chestH * 0.52, P.chestD * 0.44);
         Spine1.add(b);
+        shapeRefs.bustContours.push({ mesh: b, sx });
       }
     }
 
@@ -491,6 +617,7 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
       chestPatch.scale.set(0.86, 1.25, 0.55);
       chestPatch.position.set(0, P.chestH * 0.48, P.chestD * 0.35);
       Spine1.add(chestPatch);
+      shapeRefs.chestPatch = chestPatch;
 
       if (style === 'anthro_wolf' || style === 'anthro_fox') {
         // Sleek layered downward chest fur ruff tufts
@@ -503,14 +630,17 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
           ruff.position.set(tx, ty, tz);
           ruff.rotation.set(Math.PI + rx, 0, rz);
           Spine1.add(ruff);
+          shapeRefs.chestRuffs.push({ mesh: ruff, baseX: tx, yFrac: ty / P.chestH, zFrac: tz / P.chestD });
         }
       } else if (style === 'anthro_dragon') {
         // Dorsal ridge spines down back & neck
         for (let i = 0; i < 4; i++) {
+          const yFrac = 0.2 + i * 0.22;
           const spineSpike = makeMesh(new THREE.ConeGeometry(0.022, 0.085, 6), accentMat, `DorsalSpine${i}`);
           spineSpike.rotation.x = -Math.PI * 0.42;
-          spineSpike.position.set(0, P.chestH * (0.2 + i * 0.22), -P.chestD * 0.48);
+          spineSpike.position.set(0, P.chestH * yFrac, -P.chestD * 0.48);
           Spine1.add(spineSpike);
+          shapeRefs.dorsalSpines.push({ mesh: spineSpike, yFrac });
         }
       }
 
@@ -519,6 +649,7 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
       tailGroup.name = 'AnthroTail';
       tailGroup.position.set(0, -P.pelvisH * 0.12, -P.pelvisD * 0.46);
       Hips.add(tailGroup);
+      shapeRefs.tailGroup = tailGroup;
 
       if (style === 'anthro_fox') {
         // Oversized lush bushy fox tail with crisp white tip
@@ -583,6 +714,7 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     shBar.rotation.z = Math.PI / 2;
     shBar.position.y = P.chestH * 0.42;
     Spine2.add(shBar);
+    shapeRefs.shoulderBar = shBar;
   }
 
   // Neck & Sculpted Head (with real hinged Jaw bone!)
@@ -593,6 +725,7 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
   );
   neckMesh.position.y = P.neckLen * 0.5;
   Neck.add(neckMesh);
+  shapeRefs.neckMesh = neckMesh;
 
   const [hx, hy, hz] = P.headScale;
   // Real hinged Jaw bone child of Head (local +X rotation opens mouth downward)
@@ -841,13 +974,12 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     Arm.add(upperArmMesh);
 
     // Elbow joint sphere
-    ForeArm.add(
-      makeMesh(
-        new THREE.SphereGeometry(style === 'stick' ? 0.024 : P.armRadius * 0.86, 12, 10),
-        jointMat,
-        `${side}ElbowJoint`
-      )
+    const elbowSphere = makeMesh(
+      new THREE.SphereGeometry(style === 'stick' ? 0.024 : P.armRadius * 0.86, 12, 10),
+      jointMat,
+      `${side}ElbowJoint`
     );
+    ForeArm.add(elbowSphere);
 
     // ForeArm mesh
     const foreArmMesh = makeMesh(
@@ -865,16 +997,21 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     const palmW = 0.078 * hs;
     const palmD = 0.026 * hs;
 
-    Hand.add(
-      makeMesh(
-        new THREE.SphereGeometry(style === 'stick' ? 0.018 : P.armRadius * 0.6, 10, 8),
-        jointMat,
-        `${side}WristJoint`
-      )
+    const wristSphere = makeMesh(
+      new THREE.SphereGeometry(style === 'stick' ? 0.018 : P.armRadius * 0.6, 10, 8),
+      jointMat,
+      `${side}WristJoint`
     );
+    Hand.add(wristSphere);
     const palm = makeMesh(new THREE.BoxGeometry(palmLen, palmD, palmW), mainMat, `${side}Palm`);
     palm.position.set(dir * (palmLen * 0.5), 0, 0);
     Hand.add(palm);
+
+    shapeRefs.limbs[side].shoulderJoint = shSphere;
+    shapeRefs.limbs[side].upperArmMesh = upperArmMesh;
+    shapeRefs.limbs[side].elbowJoint = elbowSphere;
+    shapeRefs.limbs[side].foreArmMesh = foreArmMesh;
+    shapeRefs.limbs[side].wristJoint = wristSphere;
 
     // Articulated 5 Fingers (3 phalanges each!)
     const fingerSpecs = [
@@ -917,13 +1054,12 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     const ToeBase = createBone(`${side}ToeBase`, Foot, 0, -0.055, 0.125);
 
     // Hip joint sphere
-    UpLeg.add(
-      makeMesh(
-        new THREE.SphereGeometry(style === 'stick' ? 0.028 : P.legRadius * 1.06, 14, 12),
-        jointMat,
-        `${side}HipJoint`
-      )
+    const hipSphere = makeMesh(
+      new THREE.SphereGeometry(style === 'stick' ? 0.028 : P.legRadius * 1.06, 14, 12),
+      jointMat,
+      `${side}HipJoint`
     );
+    UpLeg.add(hipSphere);
 
     // Thigh mesh
     const thighMesh = makeMesh(
@@ -935,13 +1071,12 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     UpLeg.add(thighMesh);
 
     // Knee joint
-    Leg.add(
-      makeMesh(
-        new THREE.SphereGeometry(style === 'stick' ? 0.025 : P.legRadius * 0.78, 12, 10),
-        jointMat,
-        `${side}KneeJoint`
-      )
+    const kneeSphere = makeMesh(
+      new THREE.SphereGeometry(style === 'stick' ? 0.025 : P.legRadius * 0.78, 12, 10),
+      jointMat,
+      `${side}KneeJoint`
     );
+    Leg.add(kneeSphere);
 
     // Shin / calf mesh
     const shinMesh = makeMesh(
@@ -953,13 +1088,12 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     Leg.add(shinMesh);
 
     // Ankle & Foot wedge
-    Foot.add(
-      makeMesh(
-        new THREE.SphereGeometry(style === 'stick' ? 0.02 : P.legRadius * 0.52, 10, 8),
-        jointMat,
-        `${side}AnkleJoint`
-      )
+    const ankleSphere = makeMesh(
+      new THREE.SphereGeometry(style === 'stick' ? 0.02 : P.legRadius * 0.52, 10, 8),
+      jointMat,
+      `${side}AnkleJoint`
     );
+    Foot.add(ankleSphere);
 
     const footMesh = makeMesh(
       new THREE.BoxGeometry(0.088, 0.058, 0.155),
@@ -976,14 +1110,311 @@ export function buildProceduralModel(presetId = 'mannequin', customColor = null)
     );
     toeMesh.position.set(0, 0.015, 0.035);
     ToeBase.add(toeMesh);
+
+    shapeRefs.limbs[side].hipJoint = hipSphere;
+    shapeRefs.limbs[side].thighMesh = thighMesh;
+    shapeRefs.limbs[side].kneeJoint = kneeSphere;
+    shapeRefs.limbs[side].shinMesh = shinMesh;
+    shapeRefs.limbs[side].ankleJoint = ankleSphere;
   }
+
+  root.userData.shapeRefs = shapeRefs;
 
   // Create normalized procedural rig adapter
   const adapter = createRigAdapter(root, null, true);
   adapter.presetId = preset.id;
   adapter.modelName = preset.name;
   adapter.modelColor = customColor || preset.defaultColor;
+  adapter.bodyShape = { ...DEFAULT_BODY_SHAPE };
   return adapter;
+}
+
+function replaceMeshGeo(mesh, newGeo) {
+  if (!mesh) return;
+  if (mesh.geometry) mesh.geometry.dispose();
+  mesh.geometry = newGeo;
+}
+
+/**
+ * Reshape character body proportions in real time (height, weight, hips, thighs, waist, belly, chest, arms, legs, head).
+ * Keeps FK rotations, IK solver geometry, and floor contact cleanly intact.
+ */
+export function applyModelBodyShape(adapter, shapePatch = {}) {
+  if (!adapter) return null;
+  const s = clampShapeValues({ ...(adapter.bodyShape || DEFAULT_BODY_SHAPE), ...shapePatch });
+  adapter.bodyShape = s;
+
+  const refs = adapter.rawRoot?.userData?.shapeRefs;
+  if (!adapter.isProcedural || !refs) {
+    // External GLB / VRM rig fallback: apply height, build width, and head scale
+    if (adapter.modelWrapper) {
+      if (!adapter._baseWrapperScale) {
+        adapter._baseWrapperScale = adapter.modelWrapper.scale.clone();
+      }
+      const wPos = Math.max(0, s.weight);
+      const wNeg = Math.max(0, -s.weight);
+      const widthMul = THREE.MathUtils.clamp(1 + wPos * 0.36 - wNeg * 0.24 + (s.hips - 1) * 0.16, 0.65, 1.65);
+      adapter.modelWrapper.scale.set(
+        adapter._baseWrapperScale.x * widthMul,
+        adapter._baseWrapperScale.y * s.height,
+        adapter._baseWrapperScale.z * widthMul
+      );
+    }
+    const headBone = adapter.boneMap?.Head;
+    if (headBone) {
+      if (!adapter._baseHeadScale) {
+        adapter._baseHeadScale = headBone.scale.clone();
+      }
+      headBone.scale.copy(adapter._baseHeadScale).multiplyScalar(s.headSize);
+    }
+    adapter.container?.updateMatrixWorld(true);
+    return s;
+  }
+
+  const base = refs.baseProportions;
+  const style = refs.style;
+  const boneMap = adapter.boneMap;
+
+  // Preserve current dynamic pose offset (e.g., sitting / crouching) before updating rest bone positions
+  const savedHipsOffset = new THREE.Vector3();
+  if (boneMap.Hips && adapter.restLocalPos?.Hips) {
+    savedHipsOffset.copy(boneMap.Hips.position).sub(adapter.restLocalPos.Hips);
+  }
+
+  const torsoY = s.height;
+  const legY = s.height * s.legLength;
+  const armLenScale = s.height;
+
+  const pelvisH = base.pelvisH * torsoY;
+  const chestH = base.chestH * torsoY;
+  const neckLen = base.neckLen * torsoY;
+  const spineH = 0.11 * torsoY;
+  const spine1H = 0.14 * torsoY;
+  const abdomenLen = 0.15 * torsoY;
+  const thighLen = base.thighLen * legY;
+  const shinLen = base.shinLen * legY;
+  const upperArmLen = base.upperArmLen * armLenScale;
+  const foreArmLen = base.foreArmLen * armLenScale;
+
+  // Keep feet planted cleanly on the floor at any height or leg length
+  const baseFootClearance = base.hipY - (base.pelvisH * 0.35 + base.thighLen + base.shinLen);
+  const newHipY = pelvisH * 0.35 + thighLen + shinLen + baseFootClearance;
+
+  const wPos = Math.max(0, s.weight);
+  const wNeg = Math.max(0, -s.weight);
+  const wTorsoW = Math.max(0.55, 1 + wPos * 0.52 - wNeg * 0.28);
+  const wTorsoD = Math.max(0.55, 1 + wPos * 0.68 - wNeg * 0.28);
+  const wPelvisW = Math.max(0.58, 1 + wPos * 0.42 - wNeg * 0.24);
+  const wPelvisD = Math.max(0.58, 1 + wPos * 0.56 - wNeg * 0.24);
+  const wLimbR = Math.max(0.52, 1 + wPos * 0.48 - wNeg * 0.32);
+
+  const pelvisW = base.pelvisW * s.hips * wPelvisW;
+  const pelvisD = base.pelvisD * (1 + (s.hips - 1) * 0.68) * wPelvisD;
+  const waistW = base.waistW * s.waist * wTorsoW;
+  const waistD = base.pelvisD * 0.78 * (1 + (s.waist - 1) * 0.72) * wTorsoD;
+  const chestW = base.chestW * s.chest * (1 + wPos * 0.24 - wNeg * 0.22);
+  const chestD = base.chestD * (1 + (s.chest - 1) * 0.65) * wTorsoD;
+  const hipWidth = Math.min(pelvisW * 0.31, base.hipWidth * (1 + (s.hips - 1) * 0.38) * (1 + wPos * 0.20 - wNeg * 0.14));
+  const shoulderX = base.shoulderX * (1 + (s.chest - 1) * 0.54) * (1 + wPos * 0.22 - wNeg * 0.14);
+
+  const legStickMul = style === 'stick' ? 1 : 1;
+  const thighTopMul = Math.min(1.42, (1 + (s.thighs - 1) * 0.72) * (1 + wPos * 0.28 - wNeg * 0.28));
+  const thighTopR = Math.min(pelvisW * 0.32, base.legRadius * 1.08 * thighTopMul * legStickMul);
+  const thighBotR = base.legRadius * 0.78 * (1 + (s.thighs - 1) * 0.54) * (1 + wPos * 0.34 - wNeg * 0.26);
+  const shinTopR = thighBotR;
+  const shinBotR = base.legRadius * 0.52 * (1 + (s.thighs - 1) * 0.26) * (1 + wPos * 0.28 - wNeg * 0.22);
+
+  const armTopR = base.armRadius * 1.02 * s.arms * wLimbR;
+  const armMidR = base.armRadius * 0.84 * (1 + (s.arms - 1) * 0.72) * (1 + wPos * 0.38 - wNeg * 0.28);
+  const armWristR = base.armRadius * 0.62 * (1 + (s.arms - 1) * 0.42) * (1 + wPos * 0.24 - wNeg * 0.22);
+
+  // 1. Update skeleton bone rest positions
+  const setBoneRest = (id, x, y, z) => {
+    const b = boneMap[id];
+    if (!b) return;
+    b.position.set(x, y, z);
+    if (adapter.restLocalPos?.[id]) {
+      adapter.restLocalPos[id].set(x, y, z);
+    }
+  };
+
+  setBoneRest('Hips', 0, newHipY, 0);
+  setBoneRest('Spine', 0, pelvisH * 0.55, 0);
+  setBoneRest('Spine1', 0, spineH, 0);
+  setBoneRest('Spine2', 0, spine1H, 0);
+  setBoneRest('Neck', 0, chestH * 0.52, 0);
+  setBoneRest('Head', 0, neckLen, 0);
+
+  if (boneMap.Head) {
+    const headUniform = s.headSize * (1 + (s.height - 1) * 0.22);
+    boneMap.Head.scale.setScalar(headUniform);
+  }
+
+  for (const side of ['Left', 'Right']) {
+    const dir = side === 'Left' ? 1 : -1;
+    setBoneRest(`${side}Shoulder`, dir * (shoulderX * 0.38), chestH * 0.38, 0);
+    setBoneRest(`${side}Arm`, dir * (shoulderX * 0.62), 0, 0);
+    setBoneRest(`${side}ForeArm`, dir * upperArmLen, 0, 0);
+    setBoneRest(`${side}Hand`, dir * foreArmLen, 0, 0);
+
+    setBoneRest(`${side}UpLeg`, dir * hipWidth, -pelvisH * 0.35, 0);
+    setBoneRest(`${side}Leg`, 0, -thighLen, 0);
+    setBoneRest(`${side}Foot`, 0, -shinLen, 0);
+  }
+
+  // 2. Reshape Pelvis, Waist, Belly & Chest
+  if (style === 'stick') {
+    replaceMeshGeo(refs.pelvisBar, new THREE.CylinderGeometry(0.015, 0.015, hipWidth * 2, 10));
+    replaceMeshGeo(refs.spineRod, new THREE.CylinderGeometry(0.015, 0.015, 0.14 * torsoY, 10));
+    if (refs.spineRod) refs.spineRod.position.y = 0.07 * torsoY;
+    replaceMeshGeo(refs.spine1Rod, new THREE.CylinderGeometry(0.015, 0.015, 0.16 * torsoY, 10));
+    if (refs.spine1Rod) refs.spine1Rod.position.y = 0.08 * torsoY;
+    replaceMeshGeo(refs.shoulderBar, new THREE.CylinderGeometry(0.014, 0.014, shoulderX * 2, 10));
+    if (refs.shoulderBar) refs.shoulderBar.position.y = chestH * 0.42;
+  } else if (style === 'blocky') {
+    replaceMeshGeo(refs.pelvis, new THREE.BoxGeometry(pelvisW, pelvisH, pelvisD));
+    if (refs.pelvisCenter) {
+      replaceMeshGeo(refs.pelvisCenter, new THREE.BoxGeometry(0.014, pelvisH * 0.9, 0.008));
+      refs.pelvisCenter.position.set(0, 0, pelvisD * 0.5);
+    }
+    replaceMeshGeo(refs.abdomen, new THREE.BoxGeometry(waistW, 0.12 * torsoY, Math.max(waistD, pelvisD * 0.88)));
+    if (refs.abdomen) refs.abdomen.position.y = 0.055 * torsoY;
+    replaceMeshGeo(refs.chest, new THREE.BoxGeometry(chestW, chestH, chestD));
+    if (refs.chest) refs.chest.position.y = chestH * 0.45;
+    if (refs.chestCenter) {
+      replaceMeshGeo(refs.chestCenter, new THREE.BoxGeometry(0.014, chestH * 0.92, 0.008));
+      refs.chestCenter.position.set(0, chestH * 0.45, chestD * 0.5);
+    }
+  } else {
+    const bellyAmt = Math.max(0, s.belly * 0.9 + wPos * 0.62);
+    const effWaistW = waistW * (1 + bellyAmt * 0.20);
+    const effWaistD = waistD * (1 + bellyAmt * 0.34);
+
+    if (refs.pelvis) {
+      replaceMeshGeo(refs.pelvis, new THREE.CylinderGeometry(effWaistW * 0.49, pelvisW * 0.5, pelvisH, 16));
+      refs.pelvis.scale.set(1, 1, pelvisD / Math.max(0.05, pelvisW));
+    }
+    if (refs.pelvisBase) {
+      refs.pelvisBase.scale.set(pelvisW / base.pelvisW, 0.56 * torsoY, pelvisD / base.pelvisW);
+      refs.pelvisBase.position.y = -pelvisH * 0.45;
+    }
+
+    const hipFull = Math.max(0, (s.hips - 1) * 0.85 + wPos * 0.35);
+    for (const hc of refs.hipContours) {
+      if (hipFull > 0.08) {
+        hc.mesh.visible = true;
+        hc.mesh.position.set(hc.sx * (pelvisW * 0.20), -pelvisH * 0.18, -pelvisD * 0.20);
+        hc.mesh.scale.set(
+          pelvisW * (0.20 + Math.min(0.06, hipFull * 0.04)),
+          pelvisH * 0.62,
+          pelvisD * (0.34 + Math.min(0.10, hipFull * 0.06))
+        );
+      } else {
+        hc.mesh.visible = false;
+        hc.mesh.scale.setScalar(0.001);
+      }
+    }
+
+    if (refs.abdomen) {
+      replaceMeshGeo(refs.abdomen, new THREE.CylinderGeometry(effWaistW * 0.52, effWaistW * 0.49, abdomenLen, 16));
+      refs.abdomen.scale.set(1, 1, Math.min(1.32, effWaistD / Math.max(0.05, effWaistW)));
+      refs.abdomen.position.y = 0.065 * torsoY;
+    }
+
+    if (refs.bellyVolume) {
+      if (bellyAmt > 0.08) {
+        refs.bellyVolume.visible = true;
+        refs.bellyVolume.position.set(0, 0.052 * torsoY, effWaistD * 0.10 + bellyAmt * 0.018);
+        refs.bellyVolume.scale.set(
+          Math.min(effWaistW * 0.51, chestW * 0.49),
+          (0.14 + bellyAmt * 0.052) * torsoY,
+          effWaistD * 0.44 + bellyAmt * 0.044
+        );
+      } else {
+        refs.bellyVolume.visible = false;
+        refs.bellyVolume.scale.setScalar(0.001);
+      }
+    }
+
+    if (refs.chest) {
+      replaceMeshGeo(refs.chest, new THREE.CylinderGeometry(chestW * 0.49, effWaistW * 0.52, chestH, 18));
+      refs.chest.scale.set(1, 1, chestD / Math.max(0.05, chestW));
+      refs.chest.position.y = chestH * 0.46;
+    }
+    if (refs.upperCap) {
+      refs.upperCap.scale.set(1.02 * (chestW / base.chestW), 0.42 * torsoY, (chestD / base.chestW) * 0.95);
+      refs.upperCap.position.y = chestH * 0.88;
+    }
+
+    for (const bc of refs.bustContours) {
+      const bScale = (0.75 + 0.25 * (chestW / base.chestW)) * (1 + Math.max(0, s.chest - 1) * 0.35 + wPos * 0.16 - wNeg * 0.28);
+      bc.mesh.scale.set(1.0 * bScale, 0.92 * torsoY * bScale, 0.88 * bScale);
+      bc.mesh.position.set(bc.sx * (0.062 * (chestW / base.chestW)), chestH * 0.52, chestD * 0.44);
+    }
+
+    if (refs.chestPatch) {
+      refs.chestPatch.scale.set(0.82 * (chestW / base.chestW), 1.12 * torsoY, 0.38 * (chestD / base.chestD));
+      refs.chestPatch.position.set(0, chestH * 0.48, chestD * 0.39);
+    }
+    for (const ruff of refs.chestRuffs) {
+      ruff.mesh.position.set(ruff.baseX * (chestW / base.chestW), chestH * ruff.yFrac, chestD * ruff.zFrac + 0.015);
+    }
+    for (const sp of refs.dorsalSpines) {
+      sp.mesh.position.set(0, chestH * sp.yFrac, -chestD * 0.48);
+    }
+    if (refs.tailGroup) {
+      refs.tailGroup.position.set(0, -pelvisH * 0.12, -pelvisD * 0.46);
+    }
+  }
+
+  // 3. Neck mesh
+  if (refs.neckMesh) {
+    const neckRScale = 1 + wPos * 0.22 - wNeg * 0.16;
+    const nrTop = (style === 'stick' ? 0.012 : 0.045) * neckRScale;
+    const nrBot = (style === 'stick' ? 0.014 : 0.052) * neckRScale;
+    replaceMeshGeo(refs.neckMesh, new THREE.CylinderGeometry(nrTop, nrBot, neckLen * 1.15, 14));
+    refs.neckMesh.position.y = neckLen * 0.5;
+  }
+
+  // 4. Arms & Legs meshes + joint spheres
+  for (const side of ['Left', 'Right']) {
+    const dir = side === 'Left' ? 1 : -1;
+    const lm = refs.limbs[side];
+
+    replaceMeshGeo(lm.upperArmMesh, createLimbGeo(style, armTopR, armMidR, upperArmLen * 0.92));
+    if (lm.upperArmMesh) lm.upperArmMesh.position.x = dir * (upperArmLen * 0.5);
+    replaceMeshGeo(lm.foreArmMesh, createLimbGeo(style, armMidR, armWristR, foreArmLen * 0.92));
+    if (lm.foreArmMesh) lm.foreArmMesh.position.x = dir * (foreArmLen * 0.5);
+
+    if (style !== 'stick') {
+      const armRatio = armTopR / (base.armRadius * 1.02);
+      const shoulderJScale = armRatio <= 1 ? armRatio : Math.min(1.24, 1 + (armRatio - 1) * 0.45);
+      if (lm.shoulderJoint) lm.shoulderJoint.scale.setScalar(shoulderJScale);
+      if (lm.elbowJoint) lm.elbowJoint.scale.setScalar(armMidR / (base.armRadius * 0.84));
+      if (lm.wristJoint) lm.wristJoint.scale.setScalar(armWristR / (base.armRadius * 0.62));
+    }
+
+    replaceMeshGeo(lm.thighMesh, createLimbGeo(style, thighTopR, thighBotR, thighLen * 0.92));
+    if (lm.thighMesh) lm.thighMesh.position.y = -thighLen * 0.5;
+    replaceMeshGeo(lm.shinMesh, createLimbGeo(style, shinTopR, shinBotR, shinLen * 0.92));
+    if (lm.shinMesh) lm.shinMesh.position.y = -shinLen * 0.5;
+
+    if (style !== 'stick') {
+      const thighRatio = thighTopR / (base.legRadius * 1.08);
+      const hipJXZ = thighRatio <= 1 ? thighRatio : Math.min(1.38, thighRatio * 0.98);
+      const hipJY = thighRatio <= 1 ? thighRatio : Math.min(1.06, 1 + (thighRatio - 1) * 0.14);
+      if (lm.hipJoint) lm.hipJoint.scale.set(hipJXZ, hipJY, hipJXZ);
+      if (lm.kneeJoint) lm.kneeJoint.scale.setScalar(thighBotR / (base.legRadius * 0.78));
+      if (lm.ankleJoint) lm.ankleJoint.scale.setScalar(shinBotR / (base.legRadius * 0.52));
+    }
+  }
+
+  // Reapply dynamic pose hipsOffset so crouching/seated poses maintain offset relative to new rest hipY
+  if (boneMap.Hips && adapter.restLocalPos?.Hips) {
+    boneMap.Hips.position.copy(adapter.restLocalPos.Hips).add(savedHipsOffset);
+  }
+  adapter.container?.updateMatrixWorld(true);
+  return s;
 }
 
 /**
